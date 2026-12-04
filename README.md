@@ -1,6 +1,6 @@
 <div align="center">
 
-# Fast-RUA: Post-Training a Real-Time Robot-Use Agent
+# <img src="assets/logo.png" width="32" height="32" alt="" /> Fast-RUA: Post-Training a Real-Time Robot-Use Agent
 
 Official repository for **["Fast-RUA: Post-Training a Real-Time Robot-Use Agent"](https://arxiv.org/abs/2612.06021)**.
 
