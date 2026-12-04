@@ -30,7 +30,7 @@ See the [project page](https://roboterax.github.io/Fast-RUA/) for the method, ex
 
 ## Code Release
 
-**Code coming soon.**
+**Code coming soon...**
 
 ## Citation
 
