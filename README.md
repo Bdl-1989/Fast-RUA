@@ -34,7 +34,7 @@ See the [project page](https://roboterax.github.io/Fast-RUA/) for the method, ex
 ## Features
 
 - **Full SFT + Online RL Infrastructure for Different VLM Backbones**: End-to-end SFT and online RL post-training infrastructure supporting multiple VLM backbones and model scales (**Qwen3.8-27B**, **Qwen3.5-9B**, **Qwen3.5-4B**), designed to extend cleanly to additional VLM foundation models.
-- **Unified 3D Perception & Control Harness (`harness/`)**: Shared `rua_harness` Python interface combining SAM3 3D perception (`robot.find` / `robot.measure`) with consistent control APIs across LIBERO, RoboLab, and physical Franka Research 3 + Robotiq 2F-85 robots.
+- **Unified 3D Perception & Control Harness (`harness/`)**: Shared Python 3D perception and control interface supporting multiple simulation environments and physical robot deployment.
 - **Real-Time Local Serving (`serving/`)**: Production-ready local vLLM (`serve_vllm.sh`) and optional `<1 s` DFlash2 speculative decoding (`serve_dflash.py`) with a local capture gateway (`local_gateway.py`).
 
 ## Repository Structure
