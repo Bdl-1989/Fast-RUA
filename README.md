@@ -205,7 +205,6 @@ See [`docs/real_robot.md`](docs/real_robot.md) for the full list of custom SFT s
 - [x] Release full SFT (+ 50:50 VQA co-training), online GRPO RL, local serving, and real-robot FR3 harness code
 - [x] Release Fast-RUA model checkpoints (`27B-RL`, `27B-Real`, `27B-SFT`, `9B-SFT`, `4B-SFT`) on Hugging Face and ModelScope
 - [ ] Explore and support additional open-source VLM foundation backbones with our SFT + RL infrastructure
-- [ ] Expand post-training recipes and evaluations to broader robot embodiments and long-horizon tasks
 
 ## Acknowledgements & License
 
