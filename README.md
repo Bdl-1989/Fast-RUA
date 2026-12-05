@@ -6,12 +6,14 @@ Official repository for **["Fast-RUA: Post-Training a Real-Time Robot-Use Agent"
 
 [![arXiv: 2612.06021](assets/badges/arxiv.svg)](https://arxiv.org/abs/2612.06021)
 [![Project Page](assets/badges/project-page.svg)](https://roboterax.github.io/Fast-RUA/)
+[![Hugging Face](assets/badges/huggingface.svg)](https://huggingface.co/collections/Haodong082399/fast-rua-6b13c0b0edd1cd05b2ad2935)
+[![ModelScope](assets/badges/modelscope.svg)](https://www.modelscope.cn/profile/haodong123)
 
 </div>
 
 ## News
 
-- **[2026-12-05]** We open-sourced the training and inference code for Fast-RUA.
+- **[2026-12-05]** We open-sourced the full Fast-RUA training/inference codebase and released all 5 model checkpoints (**27B-RL**, **27B-Real**, **27B-SFT**, **9B-SFT**, **4B-SFT**) on [Hugging Face](https://huggingface.co/collections/Haodong082399/fast-rua-6b13c0b0edd1cd05b2ad2935) and [ModelScope](#model-checkpoints).
 - **[2026-12-04]** Our [paper](https://arxiv.org/abs/2612.06021) and [project page](https://roboterax.github.io/Fast-RUA/) are now available.
 
 ## Overview
@@ -28,6 +30,12 @@ Fast-RUA combines dedicated **3D perception tools**, **supervised fine-tuning on
 </p>
 
 See the [project page](https://roboterax.github.io/Fast-RUA/) for the method, experiments, and robot demonstrations.
+
+## Features
+
+- **Full SFT + Online RL Infrastructure for Different VLM Backbones**: End-to-end multi-node DeepSpeed ZeRO-2 SFT (+ 50:50 VQA co-training) and distributed Ray/FSDP online GRPO RL training infrastructure supporting multiple VLM backbones and model scales (**Qwen3.8-27B**, **Qwen3.5-9B**, **Qwen3.5-4B**), designed to extend cleanly to additional VLM foundation models.
+- **Unified 3D Perception & Control Harness (`harness/`)**: Shared `rua_harness` Python interface combining SAM3 3D perception (`robot.find` / `robot.measure`) with consistent control APIs across LIBERO, RoboLab, and physical Franka Research 3 + Robotiq 2F-85 robots.
+- **Real-Time Local Serving (`serving/`)**: Production-ready local vLLM (`serve_vllm.sh`) and optional `<1 s` DFlash2 speculative decoding (`serve_dflash.py`) with a local capture gateway (`local_gateway.py`).
 
 ## Repository Structure
 
@@ -191,6 +199,13 @@ OPENAI_API_KEY=dummy PYTHONPATH=harness/src python3 -m rua_harness.real.franka \
 ```
 
 See [`docs/real_robot.md`](docs/real_robot.md) for the full list of custom SFT simulation tasks in `Fast-RUA-27B-Real`, calibration, and the 7 real-world task skills, and [`serving/README.md`](serving/README.md) for standard [vLLM](https://github.com/vllm-project/vllm) vs. optional DFlash2 serving options.
+
+## TODO
+
+- [x] Release full SFT (+ 50:50 VQA co-training), online GRPO RL, local serving, and real-robot FR3 harness code
+- [x] Release Fast-RUA model checkpoints (`27B-RL`, `27B-Real`, `27B-SFT`, `9B-SFT`, `4B-SFT`) on Hugging Face and ModelScope
+- [ ] Explore and support additional open-source VLM foundation backbones with our SFT + RL infrastructure
+- [ ] Expand post-training recipes and evaluations to broader robot embodiments and long-horizon tasks
 
 ## Acknowledgements & License
 
