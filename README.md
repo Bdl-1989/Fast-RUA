@@ -13,6 +13,7 @@ Official repository for **["Fast-RUA: Post-Training a Real-Time Robot-Use Agent"
 
 ## News
 
+- **[2026-12-07]** We released **Fast-RUA-Qwen4-35B-A3B-SFT** on [Hugging Face](https://huggingface.co/zhide730/Fast-RUA-Qwen4-35B-A3B-SFT) and [ModelScope](https://www.modelscope.cn/models/zhide730/Fast-RUA-Qwen4-35B-A3B-SFT), with a higher RoboLab success rate and less than half the median inference latency of **Fast-RUA-27B-SFT**.
 - **[2026-12-05]** We open-sourced the full Fast-RUA training/inference codebase and released all 5 model checkpoints (**27B-RL**, **27B-Real**, **27B-SFT**, **9B-SFT**, **4B-SFT**) on [Hugging Face](https://huggingface.co/collections/Haodong082399/fast-rua-6b13c0b0edd1cd05b2ad2935) and [ModelScope](https://www.modelscope.cn/collections/haodong123/Fast-RUA).
 - **[2026-12-04]** Our [paper](https://arxiv.org/abs/2612.06021) and [project page](https://roboterax.github.io/Fast-RUA/) are now available.
 
@@ -61,6 +62,7 @@ All Fast-RUA checkpoints are released in standard Hugging Face `safetensors` for
 | **Fast-RUA-27B-RL** *(Recommended — Sim)* | Qwen3.8-27B | SFT + Online GRPO RL (LIBERO, 44 updates) | [Haodong082399/Fast-RUA-27B-RL](https://huggingface.co/Haodong082399/Fast-RUA-27B-RL) | [haodong123/Fast-RUA-27B-RL](https://www.modelscope.cn/models/haodong123/Fast-RUA-27B-RL) |
 | **Fast-RUA-27B-Real** *(Recommended — Real FR3)* | Qwen3.8-27B | SFT + Custom Simulation Environments (for real FR3) | [Haodong082399/Fast-RUA-27B-Real](https://huggingface.co/Haodong082399/Fast-RUA-27B-Real) | [haodong123/Fast-RUA-27B-Real](https://www.modelscope.cn/models/haodong123/Fast-RUA-27B-Real) |
 | **Fast-RUA-27B-SFT** | Qwen3.8-27B | Concise SFT + 50:50 VQA Co-Training | [Haodong082399/Fast-RUA-27B-SFT](https://huggingface.co/Haodong082399/Fast-RUA-27B-SFT) | [haodong123/Fast-RUA-27B-SFT](https://www.modelscope.cn/models/haodong123/Fast-RUA-27B-SFT) |
+| **Fast-RUA-Qwen4-35B-A3B-SFT** | Qwen4-35B-A3B | Concise SFT + 50:50 VQA Co-Training | [zhide730/Fast-RUA-Qwen4-35B-A3B-SFT](https://huggingface.co/zhide730/Fast-RUA-Qwen4-35B-A3B-SFT) | [zhide730/Fast-RUA-Qwen4-35B-A3B-SFT](https://www.modelscope.cn/models/zhide730/Fast-RUA-Qwen4-35B-A3B-SFT) |
 | **Fast-RUA-9B-SFT** | Qwen3.5-9B | Concise SFT + 50:50 VQA Co-Training | [Haodong082399/Fast-RUA-9B-SFT](https://huggingface.co/Haodong082399/Fast-RUA-9B-SFT) | [haodong123/Fast-RUA-9B-SFT](https://www.modelscope.cn/models/haodong123/Fast-RUA-9B-SFT) |
 | **Fast-RUA-4B-SFT** | Qwen3.5-4B | Concise SFT + 50:50 VQA Co-Training | [Haodong082399/Fast-RUA-4B-SFT](https://huggingface.co/Haodong082399/Fast-RUA-4B-SFT) | [haodong123/Fast-RUA-4B-SFT](https://www.modelscope.cn/models/haodong123/Fast-RUA-4B-SFT) |
 
