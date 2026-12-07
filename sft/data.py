@@ -72,7 +72,11 @@ class Decisions(Dataset):
 
     @cached_property
     def grouping_lengths(self):
-        audit = self.length_index or self.path.with_name(f'{self.path.stem}_encoding_audit_27b.jsonl')
+        if self.length_index is not None:
+            audit = self.length_index
+        else:
+            default_idx = self.path.with_name(f'{self.path.stem}.index.jsonl')
+            audit = default_idx if default_idx.is_file() else self.path.with_name(f'{self.path.stem}_encoding_audit_27b.jsonl')
         if not audit.is_file():
             if self.length_index is not None:
                 raise FileNotFoundError(audit)

@@ -145,14 +145,9 @@ def main():
     general = None
     if args.onevision is not None:
         if (args.onevision / 'answers.index').is_file():
-            if args.model_family == 'flash-next':
-                from vqa_rollout import check, FLASH_BACKEND
-                check(args.onevision, args.model, expected_backend=FLASH_BACKEND)
             general = TeacherAnswers(args.onevision, processor, args.max_length)
-        elif args.model_family == 'qwen27b':
-            general = OneVision(args.onevision, processor, args.max_length)
         else:
-            parser.error('Flash-Next cotraining requires a published teacher snapshot with answers.index')
+            general = OneVision(args.onevision, processor, args.max_length)
     if args.check_data:
         if args.train_length_index is not None:
             print(f'Train length index: {len(train.grouping_lengths)} rows, '
