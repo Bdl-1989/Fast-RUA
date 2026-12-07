@@ -13,6 +13,7 @@ Official repository for **["Fast-RUA: Post-Training a Real-Time Robot-Use Agent"
 
 ## News
 
+- **[2026-12-07]** We released the simulation Action SFT dataset **Fast-RUA-SFT-Action** (33,932 train + 255 val concise decision turns across LIBERO/LIBERO-PRO, RoboCasa, RoboTwin 2.0, and RoboDojo) on [Hugging Face](https://huggingface.co/datasets/Haodong082399/Fast-RUA-SFT-Action) and [ModelScope](https://www.modelscope.cn/datasets/haodong123/Fast-RUA-SFT-Action), along with the unified episode-to-SFT exporter (`sft/scripts/export_episodes_to_sft.py`).
 - **[2026-12-07]** We released **Fast-RUA-Qwen4-35B-A3B-SFT** on [Hugging Face](https://huggingface.co/zhide730/Fast-RUA-Qwen4-35B-A3B-SFT) and [ModelScope](https://www.modelscope.cn/models/zhide730/Fast-RUA-Qwen4-35B-A3B-SFT), with a higher RoboLab success rate and less than half the median inference latency of **Fast-RUA-27B-SFT**.
 - **[2026-12-05]** We open-sourced the full Fast-RUA training/inference codebase and released all 5 model checkpoints (**27B-RL**, **27B-Real**, **27B-SFT**, **9B-SFT**, **4B-SFT**) on [Hugging Face](https://huggingface.co/collections/Haodong082399/fast-rua-6b13c0b0edd1cd05b2ad2935) and [ModelScope](https://www.modelscope.cn/collections/haodong123/Fast-RUA).
 - **[2026-12-04]** Our [paper](https://arxiv.org/abs/2612.06021) and [project page](https://roboterax.github.io/Fast-RUA/) are now available.
@@ -82,7 +83,7 @@ modelscope download --model haodong123/Fast-RUA-27B-RL --local_dir ./checkpoints
 
 ### 1. SFT Training (`sft/`)
 
-Prepare your action dataset (`train.jsonl`, `val.jsonl`, `train.index.jsonl`) and optional filtered VQA teacher snapshot (`answers.jsonl`, `answers.index`, `source.json`), then launch DeepSpeed ZeRO-2 training:
+Download our released simulation Action SFT dataset (**Fast-RUA-SFT-Action**: [Hugging Face](https://huggingface.co/datasets/Haodong082399/Fast-RUA-SFT-Action) | [ModelScope](https://www.modelscope.cn/datasets/haodong123/Fast-RUA-SFT-Action)) or prepare your own (`train.jsonl`, `val.jsonl`, `train.index.jsonl`) with an optional filtered VQA teacher snapshot (`answers.jsonl`, `answers.index`, `source.json`), then launch DeepSpeed ZeRO-2 training:
 
 ```bash
 export MODEL_PATH=/path/to/Qwen3.8-27B
