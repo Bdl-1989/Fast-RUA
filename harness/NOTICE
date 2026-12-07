@@ -8,7 +8,7 @@ RoboDojo (MIT License, Copyright (c) 2026 RoboDojo Contributors)
   - hexashell/assets/X5A.urdf is a copy of the ARX X5 robot description in RoboDojo's assets.
   - hexashell/assets/robot_model.npz holds triangles derived from RoboDojo's ARX X5 meshes
     (made by bench/build_robot_points.py).
-  - xpolicylab/HexaShell follows the layout of RoboDojo's XPolicyLab policy template.
+  - xpolicylab/RuaHarness follows the layout of RoboDojo's XPolicyLab policy template.
   - scripts/patches/robodojo-layout-ids.patch changes RoboDojo's env/seed_manager/seed_manager.py
     so that ROBODOJO_LAYOUT_IDS selects the layouts of an evaluation (used by scripts/run_one.sh
     and scripts/batch.sh; RoboDojo's own evaluation runs without it).

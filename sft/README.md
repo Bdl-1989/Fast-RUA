@@ -11,6 +11,7 @@ Trains **Qwen3.8-27B** (and smaller **Qwen3.5-4B / Qwen3.5-9B** scaling backbone
 - `vqa_distill.py`, `vqa_grounding.py`, `prepare_onevision*.py`, `prepare_vqa_mix.py`, `vqa_native_index.py`, `vqa_rollout.py`, `filter_teacher_answers.py`: VQA teacher bank construction, rollout, and `<=8192` token filtering.
 - `scripts/run_sft_qwen27b.sh`: Single-node / multi-node `torchrun` launcher for **Qwen3.8-27B** (`mb=1, ga=2, gbs=64`).
 - `scripts/run_sft_qwen35.sh`: Multi-node `torchrun` launcher for **Qwen3.5-4B** (`2x8 GPUs, mb=4, ga=1, gbs=64`) and **Qwen3.5-9B** (`4x8 GPUs, mb=2, ga=1, gbs=64`).
+- `scripts/export_episodes_to_sft.py`: Unified exporter converting collected `rua_harness` episode records (LIBERO, RoboCasa, RoboTwin 2.0, RoboDojo, RoboLab) into `train.jsonl`, `val.jsonl`, and deduplicated `images/`.
 - `scripts/prepare_action_dataset.py`: Dataset validation and length-index (`train.index.jsonl`) builder.
 
 ## Paper-Aligned Training Defaults
@@ -76,3 +77,24 @@ Each line is one decision turn with:
 - `images`: list of image paths (relative to dataset dir or absolute)
 - `tools`: OpenAI-format tool schema (`[python]`)
 - `messages`: conversation history ending in a single `assistant` turn (non-thinking mode)
+
+### Exporting Collected Episodes to SFT Format
+
+Any episodes collected with `rua_harness` (`harness/scripts/collect_libero.py`, `harness/scripts/collect_robodojo.py`, `harness/scripts/bench_batch.sh`, or `python -m rua_harness.benches.run`) can be exported directly into an SFT-ready dataset:
+
+```bash
+# 1. Export successful episodes from one or more simulation benchmarks
+python3 sft/scripts/export_episodes_to_sft.py \
+  --episodes-dir ./results/libero \
+  --episodes-dir ./results/robocasa \
+  --episodes-dir ./results/robodojo \
+  --output-dir ./datasets/my_action_sft \
+  --val-ratio 0.05
+
+# 2. Build the Qwen3.8-27B token length index (train.index.jsonl)
+python3 sft/scripts/prepare_action_dataset.py \
+  --data-dir ./datasets/my_action_sft \
+  --model /path/to/Qwen3.8-27B
+```
+
+We also release our sanitized simulation Action SFT dataset (**`Fast-RUA-SFT-Action`**, 33,932 train + 255 val turns across LIBERO/LIBERO-PRO, RoboCasa, RoboTwin 2.0, and RoboDojo) on [Hugging Face](https://huggingface.co/datasets/Haodong082399/Fast-RUA-SFT-Action) and [ModelScope](https://www.modelscope.cn/datasets/haodong123/Fast-RUA-SFT-Action).
