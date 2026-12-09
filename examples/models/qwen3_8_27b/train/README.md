@@ -1,80 +1,35 @@
-# Robot-Use RL with Qwen3.8-27B
+# Qwen3.8-27B RL Training (Compatibility Directory)
 
-Three stages of RL in simulation teach [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B) to use robots. Each
-stage is one recipe:
+The shared Qwen3.8-27B model recipe and online GRPO RL launcher now live under [`rl/`](../../../../rl/README.md):
 
-| Stage | Recipe | Trains on | Starts from |
-| --- | --- | --- | --- |
-| 1 | `run_stage1.sh` | LIBERO-Goal, -Spatial and -Object | The base model |
-| 2 | `run_stage2.sh` | All four LIBERO suites | A checkpoint of stage 1 |
-| 3 | `run_stage3.sh` | LIBERO and RoboDojo's general_pickup and align_blocks | A checkpoint of stage 2 |
+- **Model recipe**: [`rl/models/qwen3_8_27b.sh`](../../../../rl/models/qwen3_8_27b.sh)
+- **Shared GRPO launcher**: [`rl/scripts/_launch_grpo.sh`](../../../../rl/scripts/_launch_grpo.sh)
+- **Fast-RUA 3D `rua_harness` LIBERO RL entry point**: [`rl/scripts/run_rl_libero.sh`](../../../../rl/scripts/run_rl_libero.sh)
 
-## Hardware
+## Recommended RL Entry Point
 
-Our runs use 32 nodes:
-
-| GPUs per node | `GPU` | Stages 1 and 2 | Stage 3 |
-| --- | --- | --- | --- |
-| 8 H100 | `h100` | 8 trainer, 24 rollout | 8 trainer, 16 rollout, 8 RoboDojo |
-| 4 GB300 | `gb300` | 8 trainer, 24 rollout | 8 trainer, 18 rollout, 6 RoboDojo |
-
-## Train
-
-Run a recipe on the head of a Ray cluster: [Quick Start](../../../../docs/getting_started/quickstart.md) shows how to
-start one. Each stage starts from a model directory exported from a checkpoint of the stage before:
+To run online GRPO RL with the Fast-RUA 3D perception & control harness (`harness/`) and adaptive initial-state downweighting across all four LIBERO suites, use [`rl/scripts/run_rl_libero.sh`](../../../../rl/scripts/run_rl_libero.sh) (see [`rl/README.md`](../../../../rl/README.md) and [`src/fast_rua/envs/rua_harness/README.md`](../../../../src/fast_rua/envs/rua_harness/README.md)):
 
 ```bash
 export WORK_DIR=<work dir> RAY_ADDRESS=<head ip>:6379
-export GPU=h100    # H100 and H200. On GB300: GPU=gb300
+export GPU=b200   # b200 | h100 | gb300
 
-TRAINER_NNODES=8 ROLLOUT_NNODES=24 RUN=<run 1> bash examples/models/qwen3_8_27b/train/run_stage1.sh
-bash scripts/export_checkpoint.sh <run 1>/ckpt/global_step_<step> <model 1>
-
-TRAINER_NNODES=8 ROLLOUT_NNODES=24 MODEL=<model 1> RUN=<run 2> bash examples/models/qwen3_8_27b/train/run_stage2.sh
-bash scripts/export_checkpoint.sh <run 2>/ckpt/global_step_<step> <model 2>
-
-# stage 3 on H100: the table below has its sizes on GB300
-TRAINER_NNODES=8 ROLLOUT_NNODES=16 SIM_NNODES=8 \
-  MODEL=<model 2> RUN=<run 3> bash examples/models/qwen3_8_27b/train/run_stage3.sh
+TRAIN_NNODES=1 ROLLOUT_NNODES=1 MODEL=<sft model dir> RUN=<run dir> \
+  bash rl/scripts/run_rl_libero.sh
 ```
-
-Stage 3 on each GPU:
-
-| GPUs per node | `TRAINER_NNODES` | `ROLLOUT_NNODES` | `SIM_NNODES` | `ROBODOJO_APPS_PER_GPU` |
-| --- | --- | --- | --- | --- |
-| 8 H100 | 8 | 16 | 8 | 8, the default |
-| 4 GB300 | 8 | 18 | 6 | 24 |
-
-The Apps cap RoboDojo's sessions in flight. These sizes give RoboDojo half of a run's sessions: `SIM_NNODES` x GPUs
-per node x `ROBODOJO_APPS_PER_GPU` Apps for `ROLLOUT_NNODES` x 2 x `SESSIONS_PER_REPLICA` sessions.
-
-## Variables
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `GPU` | Required | `h100` for H100 and H200, `gb300` for GB300 |
-| `TRAINER_NNODES` | Required | The nodes started as `trainer` |
-| `ROLLOUT_NNODES` | Required | The nodes started as `rollout` |
-| `SIM_NNODES` | Required in stage 3 | The RoboDojo simulator nodes |
-| `ROBODOJO_APPS_PER_GPU` | 8 | The Apps on a simulator GPU, an episode each |
-| `SESSIONS_PER_REPLICA` | 64 in stage 1, 32 after | The sessions a vLLM replica keeps generating |
-| `MODEL` | The base model in stage 1, required after | The model directory to start from |
-| `RUN` | Required | The run directory. An existing one resumes from its last checkpoint |
-| `STEPS` | 1000 | The most steps a run takes. A run goes on until you stop it |
-| `BATCH`, `N` | 128, 8 | The groups per step and the rollouts per group |
-| `MAX_RESPONSE` | 160000 in stage 1, 256000 after | The response tokens of an episode |
-
-Extra arguments are Hydra overrides.
-
-## Evaluate
-
-[Evaluation](../../../eval/README.md) has one recipe per benchmark, for a model directory exported from a checkpoint.
-
-## Fast-RUA 3D Harness on LIBERO
-
-To run online GRPO RL with the Fast-RUA 3D perception & control harness (`harness/`) and adaptive initial-state downweighting across all four LIBERO suites, use [`rl/scripts/run_rl_libero.sh`](../../../../rl/scripts/run_rl_libero.sh) (see [`rl/README.md`](../../../../rl/README.md) and [`src/fast_rua/envs/rua_harness/README.md`](../../../../src/fast_rua/envs/rua_harness/README.md)).
 
 ### Adaptive Initial-State Downweighting
 
 Enabled by default in `rl/scripts/run_rl_libero.sh` via `trainer.v1.sampler.initial_state_sampling.enable=true`:
 after a complete rollout group succeeds on all `N` trajectories (`reward = 1`), future draws of that initial state are skipped with probability `skip_probability` (default `0.8`), while the remaining `20%` continue to sample so regressions are detected and restored automatically (`recovery_groups`, `recovery_min_failures`). Metrics are logged under `training/initial_state_sampling/`.
+
+## Backward-Compatibility Shims
+
+The following files remain in this directory as thin compatibility wrappers forwarding to `rl/`:
+
+- [`examples/models/qwen3_8_27b/qwen3_8_27b.sh`](../qwen3_8_27b.sh) → forwards to `rl/models/qwen3_8_27b.sh`
+- [`examples/models/qwen3_8_27b/train/run_stage1.sh`](run_stage1.sh) → forwards to `rl/scripts/_launch_grpo.sh`
+
+## Evaluation
+
+See [`examples/eval/README.md`](../../../eval/README.md) for unified one-command 3D `rua_harness` evaluation scripts across LIBERO, RoboLab-120, RoboTwin 2.0, RoboCasa, RoboDojo, and physical Franka FR3.
