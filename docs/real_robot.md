@@ -78,43 +78,75 @@ cp harness/config/franka.settings.example.json harness/config/franka.settings.lo
 
 See [`harness/config/fr3.example.json`](../harness/config/fr3.example.json) and [`harness/config/franka.settings.example.json`](../harness/config/franka.settings.example.json) for all fields.
 
-### 3. Start Local Perception & Model Serving
+### 3. Download `Fast-RUA-27B-Real` & Verify Hardware (Read-Only)
 
 ```bash
-# 1) Download Fast-RUA-27B-Real (or use modelscope download)
+# Download Fast-RUA-27B-Real (or use modelscope download --model haodong123/Fast-RUA-27B-Real)
 huggingface-cli download Haodong082399/Fast-RUA-27B-Real --local-dir ./checkpoints/Fast-RUA-27B-Real
 
-# 2) Start SAM3 3D perception service
-SAM3_CHECKPOINT_PATH=/path/to/sam3.pt bash harness/scripts/sam3_service.sh start 0 18300
-
-# 3) Start local model server (standard vLLM shown; see serving/README.md for optional <1s DFlash2)
-MODEL_PATH=./checkpoints/Fast-RUA-27B-Real \
-SERVED_NAME=fast-rua-qwen27b \
-CUDA_VISIBLE_DEVICES=0,1 PORT=18080 \
-  bash serving/serve_vllm.sh
-
-# 4) Start local capture gateway
-python3 serving/local_gateway.py \
-  --port 48710 --model fast-rua-qwen27b \
-  --upstream http://127.0.0.1:18080/v1/chat/completions
+# Read-only hardware, camera & calibration check (default when ALLOW_MOTION is unset; no robot motion)
+ROBOT_CONFIG=harness/config/fr3.local.json \
+  bash examples/eval/eval_franka_real.sh
 ```
 
-### 4. Read-Only Safety Check & Live Execution
+### 4. Live Execution — Mode A (Same-Machine One-Click) vs. Mode B (Split Client/Server)
 
-Always verify camera streaming, calibration transforms, and RPC connectivity in read-only mode (no robot motion) before enabling motion:
+[`examples/eval/eval_franka_real.sh`](../examples/eval/eval_franka_real.sh) automatically selects between **same-machine** and **remote-server** execution based on whether `MODEL_PATH` is set (default real-robot sampling: `TEMPERATURE=0.35`, `TOP_P=0.9`; press `q` or `Ctrl+C` at any time for a safe stop).
+
+#### Mode A — Same-Machine One-Click (`ALLOW_MOTION=1` + `MODEL_PATH`)
+
+When the FR3 workstation has a local GPU capable of serving the model, pass both `ALLOW_MOTION=1` and `MODEL_PATH`. The script automatically starts **SAM3 + vLLM (DFlash2 `<1 s` by default; set `SPEC_METHOD=none` for standard vLLM) + `local_gateway.py`**, waits for readiness, runs the task, and cleans up all background services on exit:
 
 ```bash
-# Read-only check (no robot motion)
-PYTHONPATH=harness/src python3 -m rua_harness.real.franka \
-  --robolab --robot-config harness/config/fr3.local.json --check
+ALLOW_MOTION=1 \
+MODEL_PATH=./checkpoints/Fast-RUA-27B-Real \
+DRAFT_MODEL=./checkpoints/Qwen3.8-27B-DFlash2 \
+SAM3_CHECKPOINT_PATH=/path/to/sam3.pt \
+ROBOT_CONFIG=harness/config/fr3.local.json \
+TASK_SKILL=write_whiteboard_math \
+TASK="Solve the equation on the whiteboard and write the answer." \
+  bash examples/eval/eval_franka_real.sh
+```
 
-# Live real-robot execution (press 'q' or Ctrl+C at any time for a safe stop)
-OPENAI_API_KEY=dummy PYTHONPATH=harness/src python3 -m rua_harness.real.franka \
-  --robolab --allow-motion --manual-stop \
-  --robot-config harness/config/fr3.local.json \
-  --config harness/config/franka.settings.local.json \
-  --task-skill write_whiteboard_math \
-  --task "Solve the equation on the whiteboard and write the answer."
+#### Mode B — Split Client/Server (`ALLOW_MOTION=1`, Omit `MODEL_PATH`)
+
+When the robot control workstation does **not** host the model GPU, omit `MODEL_PATH`. `eval_franka_real.sh` will **not** start any local model or SAM3 server; instead, it connects directly to `API_BASE` and `SAM3_URL`:
+
+**Step 1 — On the remote GPU server**, start SAM3 + DFlash2 vLLM + `local_gateway.py`:
+
+```bash
+MODEL_PATH=./checkpoints/Fast-RUA-27B-Real \
+DRAFT_MODEL=./checkpoints/Qwen3.8-27B-DFlash2 \
+SAM3_CHECKPOINT_PATH=/path/to/sam3.pt \
+TEMPERATURE=0.35 TOP_P=0.9 \
+  bash examples/eval/start_eval_server.sh
+```
+
+**Step 2 — Connect the robot workstation to the GPU server**:
+
+- **Option B1 — SSH port forwarding (recommended; works across firewalls & forwards both Gateway `:48710` and `127.0.0.1`-bound SAM3 `:18300`)**:
+
+```bash
+# Run on the robot workstation (keep open in a dedicated terminal)
+REMOTE_HOST=user@gpu-server-ip REMOTE_PORT=22 \
+  bash examples/eval/connect_remote_server.sh
+```
+
+- **Option B2 — Direct LAN IP (when Gateway binds `GW_HOST=0.0.0.0` on the GPU server)**:
+  Start Step 1 with `GW_HOST=0.0.0.0`, then point `API_BASE=http://<gpu-server-ip>:48710/v1` directly (note: `sam3_server.py` binds `127.0.0.1` by design, so either run SAM3 on the robot workstation or keep an SSH forward for `:18300`).
+
+**Step 3 — On the robot workstation**, launch live execution **without `MODEL_PATH`**:
+
+```bash
+# With Option B1 (SSH tunnel): uses default http://127.0.0.1:48710/v1 & http://127.0.0.1:18300
+# With Option B2 (LAN IP): set API_BASE=http://<gpu-server-ip>:48710/v1
+ALLOW_MOTION=1 \
+ROBOT_CONFIG=harness/config/fr3.local.json \
+API_BASE=http://127.0.0.1:48710/v1 \
+SAM3_URL=http://127.0.0.1:18300 \
+TASK_SKILL=write_whiteboard_math \
+TASK="Solve the equation on the whiteboard and write the answer." \
+  bash examples/eval/eval_franka_real.sh
 ```
 
 Additional diagnostic utilities live under `harness/scripts/`:

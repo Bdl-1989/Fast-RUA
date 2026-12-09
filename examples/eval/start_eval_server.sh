@@ -91,8 +91,9 @@ while time.time() - t0 < 600:
 sys.exit("Timed out waiting for vLLM")
 PY
 
-echo "[eval-server] Starting local gateway on port $GW_PORT (API_BASE=http://127.0.0.1:${GW_PORT}/v1)..."
+echo "[eval-server] Starting local gateway on ${GW_HOST:-127.0.0.1}:${GW_PORT} (API_BASE=http://${GW_HOST:-127.0.0.1}:${GW_PORT}/v1)..."
 "$PYTHON_BIN" -u "$ROOT/serving/local_gateway.py" \
+  --host "${GW_HOST:-127.0.0.1}" \
   --port "$GW_PORT" \
   --model "$SERVED_NAME" \
   --upstream "http://127.0.0.1:${VLLM_PORT}/v1/chat/completions" \

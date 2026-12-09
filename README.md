@@ -161,36 +161,26 @@ Unified one-click scripts for **RoboTwin 2.0** (`demo_randomized` & `demo_clean`
 
 ### 5. Real-Robot Testing (Franka FR3)
 
-Deploy locally on a physical **Franka Research 3 + Robotiq 2F-85** arm using `harness/src/rua_harness/real/franka/` (copy [`harness/config/fr3.example.json`](harness/config/fr3.example.json) and [`harness/config/franka.settings.example.json`](harness/config/franka.settings.example.json) for your calibrated rig; optional task skills for the 7 paper real-world tasks live in `harness/skills/franka/`):
+Deploy on a physical **Franka Research 3 + Robotiq 2F-85** workstation with [`examples/eval/eval_franka_real.sh`](examples/eval/eval_franka_real.sh) (copy [`harness/config/fr3.example.json`](harness/config/fr3.example.json) for your calibrated rig; optional task skills for the 7 paper tasks live in `harness/skills/franka/`):
 
 ```bash
-# 1) Start SAM3 + local model server (standard vLLM by default, or optional <1s DFlash2) + gateway
-SAM3_CHECKPOINT_PATH=/path/to/sam3.pt bash harness/scripts/sam3_service.sh start 0 18300
+# 1) Read-only camera & safety check (default; no robot motion)
+ROBOT_CONFIG=harness/config/fr3.local.json \
+  bash examples/eval/eval_franka_real.sh
 
-python3 serving/serve_dflash.py \
-  --model /path/to/fast-rua-checkpoint \
-  --draft-model /path/to/Qwen3.8-27B-DFlash2 \
-  --served-model-name fast-rua-qwen27b \
-  --gpu 0 --port 18080
-
-python3 serving/local_gateway.py \
-  --port 48710 --model fast-rua-qwen27b \
-  --upstream http://127.0.0.1:18080/v1/chat/completions
-
-# 2) Read-only camera & safety check (no robot motion)
-PYTHONPATH=harness/src python3 -m rua_harness.real.franka \
-  --robolab --robot-config harness/config/fr3.local.json --check
-
-# 3) Live real-robot execution (press 'q' or Ctrl+C to stop safely)
-OPENAI_API_KEY=dummy PYTHONPATH=harness/src python3 -m rua_harness.real.franka \
-  --robolab --allow-motion --manual-stop \
-  --robot-config harness/config/fr3.local.json \
-  --config harness/config/franka.settings.example.json \
-  --task-skill write_whiteboard_math \
-  --task "Solve the equation on the whiteboard and write the answer."
+# 2) Same-machine one-click live execution (Mode A: set ALLOW_MOTION=1 + MODEL_PATH;
+#    auto-starts SAM3 + DFlash2 <1s vLLM + gateway with T=0.35, top_p=0.9; press 'q' or Ctrl+C to stop safely)
+ALLOW_MOTION=1 \
+MODEL_PATH=./checkpoints/Fast-RUA-27B-Real \
+DRAFT_MODEL=./checkpoints/Qwen3.8-27B-DFlash2 \
+SAM3_CHECKPOINT_PATH=/path/to/sam3.pt \
+ROBOT_CONFIG=harness/config/fr3.local.json \
+TASK_SKILL=write_whiteboard_math \
+TASK="Solve the equation on the whiteboard and write the answer." \
+  bash examples/eval/eval_franka_real.sh
 ```
 
-See [`docs/real_robot.md`](docs/real_robot.md) for the full list of custom SFT simulation tasks in `Fast-RUA-27B-Real`, calibration, and the 7 real-world task skills, and [`serving/README.md`](serving/README.md) for standard [vLLM](https://github.com/vllm-project/vllm) vs. optional DFlash2 serving options.
+For **split client/server deployment** (running vLLM + SAM3 on a separate GPU server via Mode B — omitting `MODEL_PATH` and connecting via `start_eval_server.sh` + `connect_remote_server.sh` or LAN IP), calibration, custom SFT simulation tasks in `Fast-RUA-27B-Real`, and the 7 real-world task skills, see [`docs/real_robot.md`](docs/real_robot.md).
 
 ## TODO
 
