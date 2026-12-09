@@ -19,6 +19,53 @@
 
 _EVAL_SERVER_PIDS=()
 
+load_harness_env() {
+  # Load machine environment settings ($RUA_HARNESS_ENV or harness/config/env.sh)
+  # before selecting PYTHON or starting backend services, so single and batch modes
+  # resolve simulator Pythons, env files, and SAM3 checkpoints identically.
+  local harness_dir=${HARNESS:-$ROOT/harness}
+  local explicit_env=${RUA_HARNESS_ENV:-}
+  local env_file=${explicit_env:-$harness_dir/config/env.sh}
+
+  if [[ -n "$explicit_env" && ! -f "$env_file" ]]; then
+    echo "[eval] RUA_HARNESS_ENV file not found: $env_file" >&2
+    return 1
+  fi
+  if [[ ! -f "$env_file" ]]; then
+    return 0
+  fi
+
+  # Preserve explicit caller CLI overrides so unconditional `export VAR=...` lines
+  # in env.sh fill defaults without overwriting caller-supplied values.
+  local _preserve_vars=(
+    RUA_HARNESS_PYTHON PYTHON_BIN
+    RUA_HARNESS_LIBERO_PYTHON RUA_HARNESS_LIBERO_ENV
+    RUA_HARNESS_ROBOLAB_PYTHON RUA_HARNESS_ROBOLAB_ENV
+    RUA_HARNESS_ROBOCASA_PYTHON RUA_HARNESS_ROBOCASA_ENV RUA_HARNESS_ROBOCASA_SPLIT
+    RUA_HARNESS_ROBOTWIN_PYTHON RUA_HARNESS_ROBOTWIN_ENV
+    SAM3_PYTHON SAM3_CHECKPOINT_PATH SAM3_URL
+    ROBODOJO_ROOT POLICY_ENV EVAL_ENV
+    API_BASE MODEL MODEL_PATH DRAFT_MODEL OPENAI_API_KEY
+  )
+  local _var _saved_names=() _saved_vals=()
+  for _var in "${_preserve_vars[@]}"; do
+    if [[ -n "${!_var:-}" ]]; then
+      _saved_names+=("$_var")
+      _saved_vals+=("${!_var}")
+    fi
+  done
+
+  # shellcheck disable=SC1090
+  source "$env_file"
+
+  local _i
+  for (( _i = 0; _i < ${#_saved_names[@]}; _i++ )); do
+    printf -v "${_saved_names[$_i]}" '%s' "${_saved_vals[$_i]}"
+    export "${_saved_names[$_i]}"
+  done
+  export _RUA_HARNESS_ENV_LOADED="$env_file"
+}
+
 _eval_cleanup() {
   for pid in "${_EVAL_SERVER_PIDS[@]:-}"; do
     kill "$pid" 2>/dev/null || true
@@ -60,11 +107,13 @@ _resolve_eval_gpus() {
   if [[ -z "${SIM_GPUS:-}" ]]; then
     local free_gpus=()
     local g
-    for g in "${all_gpus[@]:-}"; do
-      if [[ ",${VLLM_GPUS}," != *",${g},"* ]]; then
-        free_gpus+=("$g")
-      fi
-    done
+    if (( n_gpus > 0 )); then
+      for g in "${all_gpus[@]}"; do
+        if [[ ",${VLLM_GPUS}," != *",${g},"* ]]; then
+          free_gpus+=("$g")
+        fi
+      done
+    fi
     if (( ${#free_gpus[@]} > 0 )); then
       SIM_GPUS=$(IFS=,; echo "${free_gpus[*]}")
     else

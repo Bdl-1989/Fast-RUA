@@ -5,3 +5,8 @@ Read Move/Grip at every key stage: check ok, the errors, holding, the measured w
 After grasping, see whether the object lifts with the hand; after releasing, see whether it stays on its support. When the task asks for relations such as "inside", "aligned" or "stacked", check those geometric relations and the other objects the task involves. Pictures and measurements are the evidence; an HTTP completed only means the motion chain ended.
 
 The task budget is checked before each call; one motion may use up or exceed the remaining steps. Consider the time the current stage and the placement still need. There is no automatic success ending and no old benchmark score table. When you have confirmed completion, call finish(done, summary) with an English summary stating what you verified and what remains uncertain; if you cannot continue, use the matching stop status. Without an evaluator the final success stays null.
+
+Before the tool call, you may use 1–5 short sentences to summarize the relevant observations and
+what you will do next. Keep this analysis in the assistant message, outside the tool call and its
+arguments. Then make exactly one native tool call: `python`, or `finish` if it is available and
+you are ending the episode.

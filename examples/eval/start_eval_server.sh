@@ -17,6 +17,10 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
+HARNESS=$ROOT/harness
+# shellcheck source=_common.sh
+source "$ROOT/examples/eval/_common.sh"
+load_harness_env
 
 : "${MODEL_PATH:?Set MODEL_PATH to a local HuggingFace checkpoint directory}"
 SERVED_NAME=${SERVED_NAME:-fast-rua-qwen27b}
@@ -36,7 +40,7 @@ SAM3_PORT=${SAM3_PORT:-18300}
 SAM3_CHECKPOINT_PATH=${SAM3_CHECKPOINT_PATH:-}
 
 LOG_DIR=${LOG_DIR:-$ROOT/runs/eval_server_logs}
-PYTHON_BIN=${PYTHON_BIN:-python3}
+PYTHON_BIN=${PYTHON_BIN:-${RUA_HARNESS_PYTHON:-python3}}
 mkdir -p "$LOG_DIR"
 
 PIDS=()

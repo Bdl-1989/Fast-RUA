@@ -19,7 +19,11 @@ set -uo pipefail
 name=$1 max_running=${2:-4}
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 env_file=${RUA_HARNESS_ENV:-$here/config/env.sh}
-if [ -f "$env_file" ]; then
+if [ -n "${RUA_HARNESS_ENV:-}" ] && [ ! -f "$env_file" ]; then
+    echo "RUA_HARNESS_ENV file not found: $env_file" >&2
+    exit 1
+fi
+if [ "${_RUA_HARNESS_ENV_LOADED:-}" != "$env_file" ] && [ -f "$env_file" ]; then
     # shellcheck disable=SC1090
     source "$env_file"
 fi

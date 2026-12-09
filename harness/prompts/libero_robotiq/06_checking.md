@@ -53,3 +53,8 @@ Pictures:
 - The conversation keeps the two start pictures and the most recent others (at most 20 in all);
   older ones are replaced by a note. Call `robot.look()` for a current picture rather than relying
   on an old one, and describe in your own words what you need to remember from a picture.
+
+Before the tool call, you may use 1–5 short sentences to summarize the relevant observations and
+what you will do next. Keep this analysis in the assistant message, outside the tool call and its
+arguments. Then make exactly one native tool call: `python`, or `finish` if it is available and
+you are ending the episode.

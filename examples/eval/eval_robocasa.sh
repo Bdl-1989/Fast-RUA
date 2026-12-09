@@ -21,18 +21,19 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 HARNESS=$ROOT/harness
+# shellcheck source=_common.sh
+source "$ROOT/examples/eval/_common.sh"
+load_harness_env
 PYTHON=${RUA_HARNESS_PYTHON:-python3}
 
 MODE=${MODE:-single}                       # single | batch
-SPLIT=${SPLIT:-pretrain}                   # pretrain (RoboCasa official) | pretrain50
+SPLIT=${SPLIT:-${RUA_HARNESS_ROBOCASA_SPLIT:-pretrain}}  # pretrain (RoboCasa official) | pretrain50
 TASK_SET=${TASK_SET:-all}                  # all | atomic_seen | composite_seen | composite_unseen
 DEPTH=${DEPTH:-true}
 IMAGES_MAX=${IMAGES_MAX:-20}
 IMAGES_LOW=${IMAGES_LOW:-14}
 OUT_DIR=${OUT_DIR:-$ROOT/runs/eval_robocasa_${SPLIT}}
 
-# shellcheck source=_common.sh
-source "$ROOT/examples/eval/_common.sh"
 start_eval_backend_if_needed
 
 export OPENAI_API_KEY=${OPENAI_API_KEY:-local-eval}

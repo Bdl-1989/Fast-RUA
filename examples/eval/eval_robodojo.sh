@@ -20,6 +20,9 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 HARNESS=$ROOT/harness
+# shellcheck source=_common.sh
+source "$ROOT/examples/eval/_common.sh"
+load_harness_env
 PYTHON=${RUA_HARNESS_PYTHON:-python3}
 
 MODE=${MODE:-single}                       # single | batch
@@ -29,8 +32,6 @@ IMAGES_MAX=${IMAGES_MAX:-20}
 IMAGES_LOW=${IMAGES_LOW:-14}
 OUT_DIR=${OUT_DIR:-$ROOT/runs/eval_robodojo}
 
-# shellcheck source=_common.sh
-source "$ROOT/examples/eval/_common.sh"
 start_eval_backend_if_needed
 
 export OPENAI_API_KEY=${OPENAI_API_KEY:-local-eval}

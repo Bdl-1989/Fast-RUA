@@ -27,6 +27,9 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 HARNESS=$ROOT/harness
+# shellcheck source=_common.sh
+source "$ROOT/examples/eval/_common.sh"
+load_harness_env
 PYTHON=${RUA_HARNESS_PYTHON:-python3}
 
 ROBOT_CONFIG=${ROBOT_CONFIG:-$HARNESS/config/fr3.local.json}
@@ -66,8 +69,6 @@ fi
 VLLM_GPUS=${VLLM_GPUS:-0}
 TEMPERATURE=${TEMPERATURE:-0.35}
 TOP_P=${TOP_P:-0.9}
-# shellcheck source=_common.sh
-source "$ROOT/examples/eval/_common.sh"
 start_eval_backend_if_needed
 
 export RUA_HARNESS_API_BASE="$API_BASE"
