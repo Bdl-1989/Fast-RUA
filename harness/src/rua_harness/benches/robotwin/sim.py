@@ -62,15 +62,21 @@ def quiet():
         yield
 
 
+def task_config_name() -> str:
+    """Active RoboTwin 2.0 task config: ``demo_randomized`` (default) or ``demo_clean``."""
+    return os.environ.get("RUA_ROBOTWIN_TASK_CONFIG", "demo_randomized").strip() or "demo_randomized"
+
+
 def task_args(task: str, save_dir: str) -> dict:
     """The arguments of ``setup_demo``, as RoboTwin's vectorised evaluation makes them."""
     import yaml
     from robotwin.config import load_task_config
 
     root = assets_root()
-    args = load_task_config("demo_randomized")
+    task_cfg = task_config_name()
+    args = load_task_config(task_cfg)
     # mplib: cuRobo's planner is only needed by the expert demonstrations; both build the same scene
-    args.update(task_name=task, task_config="demo_randomized", step_lim=P.step_limit(task), planner_backend="mplib",
+    args.update(task_name=task, task_config=task_cfg, step_lim=P.step_limit(task), planner_backend="mplib",
                 eval_mode=True, eval_video_log=False, render_freq=0, save_data=False)
     cameras = load_task_config("_camera_config")
     args["head_camera_h"] = cameras["D435"]["h"]
@@ -95,7 +101,7 @@ def make_instruction(task: str, info: dict, seed: int) -> str:
     (``info``: ``get_info()``)."""
     from robotwin.description import generate_episode_descriptions
 
-    kind = P.instruction_kind(seed)
+    kind = "seen" if task_config_name() == "demo_clean" else P.instruction_kind(seed)
     found = generate_episode_descriptions(task, [info], 1, int(seed))
     if not found or not found[0].get(kind):
         raise RuntimeError(f"no {kind} instruction could be made for {task} seed {seed}")
@@ -216,7 +222,8 @@ class TwinSim:
         module = importlib.import_module(f"robotwin.envs.{task}")
         fix_task_module(task, module)
         env = getattr(module, task)()
-        P.check_seed(task, seed)
+        if task_config_name() != "demo_clean":
+            P.check_seed(task, seed)
         build(env, task, seed, args)
         # Some success checks read what the expert decides from the first state: which arm counts
         # (open_laptop, place_object_scale, put_object_cabinet) and the object's height then
@@ -231,8 +238,10 @@ class TwinSim:
         self.instruction = make_instruction(task, info, seed)
         env.set_instruction(instruction=self.instruction)
         self._bind()
+        inst_kind = "seen" if task_config_name() == "demo_clean" else P.instruction_kind(seed)
         return {"task": task, "seed": seed, "instruction": self.instruction,
-                "instruction_from": f"the task's {P.instruction_kind(seed)} descriptions",
+                "instruction_from": f"the task's {inst_kind} descriptions",
+                "task_config": task_config_name(),
                 "step_limit": P.step_limit(task), "setup_s": round(time.time() - t0, 1), "cameras": list(self.cams)}
 
     def _bind(self) -> None:

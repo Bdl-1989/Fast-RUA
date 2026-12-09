@@ -19,12 +19,15 @@ set -uo pipefail
 name=$1 max_running=${2:-4}
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 env_file=${RUA_HARNESS_ENV:-$here/config/env.sh}
-[ -f "$env_file" ] || { echo "no machine settings: copy config/env.example.sh to config/env.sh (or set RUA_HARNESS_ENV)" >&2; exit 2; }
-source "$env_file"
-: "${RUA_HARNESS_PYTHON:?set RUA_HARNESS_PYTHON in $env_file (the python of the policy environment)}"
+if [ -f "$env_file" ]; then
+    # shellcheck disable=SC1090
+    source "$env_file"
+fi
+: "${RUA_HARNESS_PYTHON:?set RUA_HARNESS_PYTHON (or copy config/env.example.sh to config/env.sh)}"
 GPUS=${GPUS:-$(nvidia-smi --query-gpu=index --format=csv,noheader | paste -sd, -)}   # the GPUs we may use
 NEED=${NEED:-3000} HOLD=${HOLD:-2000} SETTLE=${SETTLE:-120} SPACING=${SPACING:-20} ATTEMPTS=${ATTEMPTS:-3}
 SETS=${SETS:-}
+EXTRA_ARGS=${EXTRA_ARGS:-}
 todo="$here/logs/$name.todo" events="$here/logs/$name.events" logdir="$here/logs/$name"
 results="$here/results/$name"
 mkdir -p "$logdir" "$results"; touch "$todo" "$events"
@@ -44,7 +47,7 @@ add() { exec 8>"$todo.lock"; flock 8; echo "$1" >> "$todo"; flock -u 8; }
 
 outcome() { # "ok", or why the episode should be played again: its newest record since the launch
     local task=$1 seed=$2 since=$3 rec
-    rec=$(find "$results" -maxdepth 1 -type d -name "${task}_s${seed}-*" -newermt "@$since" 2>/dev/null | sort | tail -n 1)
+    rec=$(find "$results" -maxdepth 1 -type d \( -name "${task}_s${seed}-*" -o -name "${task}_s${seed}_*-*" \) -newermt "@$since" 2>/dev/null | sort | tail -n 1)
     [ -z "$rec" ] && { echo "no record"; return; }
     [ -f "$rec/result.json" ] || { echo "no result.json"; return; }
     "$RUA_HARNESS_PYTHON" -I -c '
@@ -70,6 +73,7 @@ choose() {  # the allowed GPU with the most memory left after young launches, if
 cap() { local m=""; [ -r "$here/logs/$name.max" ] && m=$(tr -dc 0-9 < "$here/logs/$name.max"); echo "${m:-$max_running}"; }
 
 sets=(); for s in $SETS; do sets+=(--set "$s"); done
+extra_args=(); for a in $EXTRA_ARGS; do extra_args+=("$a"); done
 last=0
 note "begin $name max_running=$max_running gpus=$GPUS host=$(hostname) sets=[$SETS]"
 while :; do
@@ -93,8 +97,14 @@ while :; do
         read -r bench task seed attempt <<<"$line"; attempt=${attempt:-1}
         if [ -z "$seed" ] || ! [[ $seed =~ ^[0-9]+$ ]]; then note "skipped a bad line: $line"; continue; fi
         tag=${bench}_${task}_s${seed}; (( attempt > 1 )) && tag=${tag}_a$attempt
-        PYTHONPATH="$here/src${PYTHONPATH:+:$PYTHONPATH}" nohup "$RUA_HARNESS_PYTHON" -m rua_harness.benches.run --bench "$bench" --task "$task" --seed "$seed" \
-            --out "$results" --egl "$gpu" "${sets[@]}" > "$logdir/$tag.log" 2>&1 < /dev/null 9>&- &
+        if [ "$bench" = "robolab" ]; then
+            CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="$gpu" ROBOLAB_RENDER_GPU="$gpu" \
+                PYTHONPATH="$here/src${PYTHONPATH:+:$PYTHONPATH}" nohup "$RUA_HARNESS_PYTHON" -m rua_harness.benches.run --bench "$bench" --task "$task" --seed "$seed" \
+                --out "$results" --egl "$gpu" "${extra_args[@]}" "${sets[@]}" > "$logdir/$tag.log" 2>&1 < /dev/null 9>&- &
+        else
+            PYTHONPATH="$here/src${PYTHONPATH:+:$PYTHONPATH}" nohup "$RUA_HARNESS_PYTHON" -m rua_harness.benches.run --bench "$bench" --task "$task" --seed "$seed" \
+                --out "$results" --egl "$gpu" "${extra_args[@]}" "${sets[@]}" > "$logdir/$tag.log" 2>&1 < /dev/null 9>&- &
+        fi
         p=$!; started[$p]=$(date +%s); last=${started[$p]}
         gpu_of[$p]=$gpu line_of[$p]="$bench $task $seed $attempt" tag_of[$p]=$tag
         note "launch $tag pid=$p gpu=$gpu running=$((running + 1))"

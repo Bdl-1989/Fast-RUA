@@ -47,7 +47,8 @@ def bench_defaults(bench: str, task: str) -> dict:
 
 def make_session(bench: str, task: str, seed: int, *, python: str, env_file: str | None, egl: str | None,
                  split: str | None = None, height_seed: int | None = None, prompt_variant: str | None = None,
-                 layout_file: str | None = None, profile: str | None = None):
+                 layout_file: str | None = None, profile: str | None = None, camera_layout: str | None = None,
+                 wrist_rotate_180: bool | None = None):
     if split and bench != "robocasa":
         raise ValueError(f"--split is RoboCasa's; {bench} has one test set")
     if bench == "robocasa":
@@ -69,7 +70,9 @@ def make_session(bench: str, task: str, seed: int, *, python: str, env_file: str
         from .robolab.session import RoboLabSession
 
         return RoboLabSession({"task_name": task, "eval_seed": seed,
-                               "height_seed": seed if height_seed is None else height_seed,
+                               "height_seed": height_seed,
+                               "camera_layout": camera_layout or "left",
+                               "wrist_rotate_180": wrist_rotate_180,
                                "custom_layout": json.loads(Path(layout_file).read_text()) if layout_file else None,
                                "prompt_variant": prompt_variant},
                               python=python, env_file=env_file, egl_device=egl, size=640)
@@ -110,7 +113,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--bench", required=True, choices=BENCHES)
     ap.add_argument("--task", required=True)
     ap.add_argument("--seed", type=int, required=True)
-    ap.add_argument("--height-seed", type=int, help="RoboLab tabletop seed (defaults to --seed)")
+    ap.add_argument("--height-seed", type=int, help="Optional RoboLab tabletop height randomization seed (default: native tabletop height)")
+    ap.add_argument("--camera-layout", choices=("left", "right", "fr3"), default=None,
+                    help="RoboLab camera layout: left (official NVlabs/RoboLab default), right, or fr3")
+    ap.add_argument("--wrist-rotate-180", action=argparse.BooleanOptionalAction, default=None,
+                    help="Override 180-degree rotation of RoboLab wrist RGB-D (default: true)")
     ap.add_argument("--layout-file", help="RoboLab custom episode layout JSON")
     variants = sorted(path.name.removeprefix("system_prompt.").removesuffix(".md")
                       for path in (ROOT / "prompts" / "robolab").glob("system_prompt.*.md"))
@@ -130,6 +137,10 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.height_seed is not None and args.bench != "robolab":
         ap.error("--height-seed is available for RoboLab")
+    if args.camera_layout is not None and args.bench != "robolab":
+        ap.error("--camera-layout is available for RoboLab")
+    if args.wrist_rotate_180 is not None and args.bench != "robolab":
+        ap.error("--wrist-rotate-180 is available for RoboLab")
     if args.layout_file and args.bench != "robolab":
         ap.error("--layout-file is available for RoboLab")
     if args.prompt_variant is not None and args.bench != "robolab":
@@ -150,7 +161,8 @@ def main(argv: list[str] | None = None) -> int:
     split = args.split or os.environ.get(f"RUA_HARNESS_{key}_SPLIT") or None
     session = make_session(args.bench, args.task, args.seed, python=python, env_file=env_file, egl=egl, split=split,
                            height_seed=args.height_seed, prompt_variant=args.prompt_variant,
-                           layout_file=args.layout_file, profile=args.profile)
+                           layout_file=args.layout_file, profile=args.profile, camera_layout=args.camera_layout,
+                           wrist_rotate_180=args.wrist_rotate_180)
     session.sim_socket = args.sim_socket or None
     episode = Episode(session, settings, Path(args.out))
     episode.run()

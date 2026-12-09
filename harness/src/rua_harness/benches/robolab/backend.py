@@ -68,10 +68,12 @@ class Backend:
         self.step = 0
         self.motion_preview = None
         self.cameras = CAMERAS
+        self.camera_layout = 'left'
+        self.wrist_rotate_180 = True
         self.camera_calibration = None
 
-    def open(self, task, seed, size=640, instruction_type='default', camera_layout='fr3', height_seed=None,
-             custom_layout=None):
+    def open(self, task, seed, size=640, instruction_type='default', camera_layout='left', height_seed=None,
+             custom_layout=None, wrist_rotate_180=None):
         if self.env is not None:
             raise Refused('one episode per simulator process')
         if not str(task).isidentifier() or instruction_type not in ('default', 'vague', 'specific'):
@@ -96,12 +98,17 @@ class Backend:
         self.output.mkdir(parents=True, exist_ok=True)
         robolab.constants.set_output_dir(str(self.output))
         presets = WRIST_LEFT if camera_layout == 'left' else WRIST_RIGHT
+        self.camera_layout = camera_layout
+        self.wrist_rotate_180 = True if wrist_rotate_180 is None else bool(wrist_rotate_180)
         self.cameras = CAMERA_LAYOUTS[camera_layout]
-        variation = json.loads(Path(__file__).with_name('table_height_config.json').read_text())
-        baseline = (custom_layout or {}).get('baseline_tabletop_z_m',
-                                             variation['baseline_tabletop_z_m'].get(task))
-        if baseline is None:
-            raise Refused(f'No calibrated tabletop height for {task}')
+        use_table_height_variation = (height_seed is not None) or (custom_layout is not None)
+        variation = baseline = None
+        if use_table_height_variation:
+            variation = json.loads(Path(__file__).with_name('table_height_config.json').read_text())
+            baseline = (custom_layout or {}).get('baseline_tabletop_z_m',
+                                                 variation['baseline_tabletop_z_m'].get(task))
+            if baseline is None:
+                raise Refused(f'No calibrated tabletop height for {task}')
         # Approved supplemental tasks keep the reference collection's scene and physics.
         catalog = json.loads(Path(__file__).with_name('supplemental_cases.json').read_text())
         entry = catalog.get(task)
@@ -139,12 +146,16 @@ class Backend:
             configure_fr3_cameras(cfg.scene, self.cameras, self.camera_calibration)
         from isaaclab.assets import ArticulationCfg, RigidObjectCfg
 
-        height_seed = int(seed if height_seed is None else height_seed)
-        target_tabletop = sample_table_height(task, height_seed, variation['minimum_z_m'], variation['maximum_z_m'])
-        if custom_layout:
-            target_tabletop = float(custom_layout['tabletop_z_m'])
-        offset = target_tabletop - baseline
-        shifted = raise_workspace(cfg.scene, offset, (ArticulationCfg, RigidObjectCfg))
+        offset = 0.0
+        target_tabletop = None
+        shifted = {}
+        if use_table_height_variation:
+            height_seed = int(seed if height_seed is None else height_seed)
+            target_tabletop = sample_table_height(task, height_seed, variation['minimum_z_m'], variation['maximum_z_m'])
+            if custom_layout:
+                target_tabletop = float(custom_layout['tabletop_z_m'])
+            offset = target_tabletop - baseline
+            shifted = raise_workspace(cfg.scene, offset, (ArticulationCfg, RigidObjectCfg))
         hidden = {}
         if custom_layout:
             from .layout import apply_layout, hide_assets
@@ -171,19 +182,20 @@ class Backend:
         corners, _ = world.get_bbox('table', env_id=0)
         root_z = float(self.env.scene['robot'].data.root_pos_w[0, 2] - self.env.scene.env_origins[0, 2])
         table_height = max(float(c[2]) for c in corners) - root_z
-        if not math.isclose(table_height, target_tabletop, abs_tol=.001):
-            raise RuntimeError(f'Native tabletop {table_height:.6f} m differs from target {target_tabletop:.6f} m')
-        actual_roots = {}
-        for name, expected_z in shifted.items():
-            position, _ = world.get_pose(name, env_id=0)
-            root_z_now = float(position[2])
-            if not math.isclose(root_z_now, expected_z, abs_tol=.002):
-                raise RuntimeError(f'Workspace asset {name} has reset height {root_z_now:.6f}, expected {expected_z:.6f}')
-            actual_roots[name] = root_z_now
-        (self.output / 'table_height_variation.json').write_text(json.dumps(dict(
-            task=task, seed=int(seed), height_seed=height_seed, baseline_tabletop_z_m=baseline,
-            target_tabletop_z_m=target_tabletop, measured_tabletop_z_m=table_height,
-            workspace_offset_z_m=offset, asset_root_z_m=actual_roots), indent=2) + '\n')
+        if use_table_height_variation:
+            if not math.isclose(table_height, target_tabletop, abs_tol=.001):
+                raise RuntimeError(f'Native tabletop {table_height:.6f} m differs from target {target_tabletop:.6f} m')
+            actual_roots = {}
+            for name, expected_z in shifted.items():
+                position, _ = world.get_pose(name, env_id=0)
+                root_z_now = float(position[2])
+                if not math.isclose(root_z_now, expected_z, abs_tol=.002):
+                    raise RuntimeError(f'Workspace asset {name} has reset height {root_z_now:.6f}, expected {expected_z:.6f}')
+                actual_roots[name] = root_z_now
+            (self.output / 'table_height_variation.json').write_text(json.dumps(dict(
+                task=task, seed=int(seed), height_seed=height_seed, baseline_tabletop_z_m=baseline,
+                target_tabletop_z_m=target_tabletop, measured_tabletop_z_m=table_height,
+                workspace_offset_z_m=offset, asset_root_z_m=actual_roots), indent=2) + '\n')
         if custom_layout:
             kept_actual = {}
             for name in custom_layout.get('keep_objects', []):
@@ -206,7 +218,8 @@ class Backend:
                 return True
 
         self.controller = RecordedController(self.env, observation, table_height)
-        self.apply_fr3_joint_limits()
+        if camera_layout == 'fr3':
+            self.apply_fr3_joint_limits()
         (self.output / "pad_advance_m.txt").write_text(f"{self.controller.PAD_ADVANCE_M}\n")
         self.step = int(self.env.episode_length_buf[0])
         self.home = self.proprio()['tcp'].copy()
@@ -220,7 +233,8 @@ class Backend:
                           robot='DROID Franka / Robotiq 2F-85', horizon=int(self.env.max_episode_length),
                           step_s=float(self.env.step_dt), table_height_m=table_height,
                           frame='robot_root', finger_stroke_m=FINGER_STROKE_M,
-                          camera_layout=camera_layout, cameras=dict(self.cameras),
+                          camera_layout=camera_layout, wrist_rotate_180=self.wrist_rotate_180,
+                          cameras=dict(self.cameras),
                           depth='native optical-axis depth in metres',
                           limitations=['binary_gripper', 'motion_preview_kinematics_only', 'lift_then_joint_home'])
         return dict(facts=self.facts, start=self.proprio(), level=-1.)
@@ -350,7 +364,7 @@ class Backend:
                 raise RuntimeError(f'{cam}: native depth not rendered')
             camera_pose = camera_in_robot(self.array(obs[key + '_pos'][0]),
                 c.quat_to_matrix(obs[key + '_quat'][0].tolist()), root_pos, root_rot)
-            if cam == 'wrist':
+            if cam == 'wrist' and self.wrist_rotate_180:
                 rgb, raw, k, camera_pose = rotate_rgbd_180(rgb, raw, k, camera_pose)
             images[cam], depth[cam] = rgb, raw
             cameras[cam] = dict(k=k, focal=float(k[0, 0]), width=width, height=height, pose=camera_pose)

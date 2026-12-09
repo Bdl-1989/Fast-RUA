@@ -20,7 +20,9 @@ class RoboLabSession(ArmSession):
 
     def open_args(self):
         return dict(task=self.info['task_name'], seed=int(self.info['eval_seed']),
-                    height_seed=self.info['height_seed'], camera_layout='fr3',
+                    height_seed=self.info.get('height_seed'),
+                    camera_layout=self.info.get('camera_layout', 'left'),
+                    wrist_rotate_180=self.info.get('wrist_rotate_180'),
                     custom_layout=self.info.get('custom_layout'))
 
     def open(self, settings, rec, attach):
@@ -72,6 +74,7 @@ class RoboLabSession(ArmSession):
             out.update(infrastructure_valid=valid, reward=float(out['success']) if valid else None,
                        native_result=self.native.get('native_result') if self.native else None,
                        camera_layout=self.facts.get('camera_layout'),
+                       wrist_rotate_180=self.facts.get('wrist_rotate_180'),
                        env_end_reason=self.status.get('env_end_reason'))
         return out
 
@@ -84,5 +87,6 @@ class RoboLabSession(ArmSession):
 
     def report(self, finish):
         v = self.verdict or {}
-        return {**{k: v.get(k) for k in ('infrastructure_valid', 'reward', 'env_end_reason', 'camera_layout')},
+        return {**{k: v.get(k) for k in ('infrastructure_valid', 'reward', 'env_end_reason',
+                                         'camera_layout', 'wrist_rotate_180')},
                 'server_returncode': self.server_returncode}

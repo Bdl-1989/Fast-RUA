@@ -1,150 +1,112 @@
 #!/usr/bin/env bash
-# Evaluates a model on LIBERO's four suites (libero_all, 2000 episodes) without training (src/fast_rua/eval/embodied.py):
-# the training rollout on the episodes, every finished group recorded instead of trained on, every GPU machine serving
-# vLLM replicas. Records and a summary land in RUN/val_dumps/eval_<EVAL_STEP>{.jsonl,_summary.json}. Run it on the Ray
-# head of a cluster started with scripts/start_ray_node.sh, every GPU machine as rollout (examples/README.md). Extra
-# arguments are Hydra overrides:
-#   WORK_DIR=<work dir> GPU=<gb300 | h100> ROLLOUT_NNODES=<rollout machines> MODEL=<model dir> \
-#     EVAL_STEP=<an integer, the checkpoint's step> RUN=<run dir> bash examples/eval/eval_libero.sh
+# Evaluate a Fast-RUA checkpoint on LIBERO / LIBERO-Robotiq using the 3D rua_harness.
+#
+# Mode A — One-click (set MODEL_PATH; auto-starts SAM3 + vLLM [default: DFlash2] + gateway):
+#   MODEL_PATH=./checkpoints/Fast-RUA-27B-RL \
+#   DRAFT_MODEL=./checkpoints/Qwen3.8-27B-DFlash2 \
+#   SAM3_CHECKPOINT_PATH=/path/to/sam3.pt \
+#   RUA_HARNESS_LIBERO_PYTHON=/path/to/bench-libero/bin/python \
+#   RUA_HARNESS_LIBERO_ENV=/path/to/libero/env.sh \
+#   TASK=libero_spatial_t0 SEED=0 bash examples/eval/eval_libero.sh
+#
+# Mode B — Reuse an already-running server (omit MODEL_PATH; set API_BASE / MODEL):
+#   API_BASE=http://127.0.0.1:48710/v1 MODEL=fast-rua-qwen27b \
+#   RUA_HARNESS_LIBERO_PYTHON=/path/to/bench-libero/bin/python \
+#   TASK=libero_spatial_t0 SEED=0 bash examples/eval/eval_libero.sh
+#
+# Batch mode across all LIBERO tasks:
+#   MODE=batch RUN_NAME=libero_eval MAX_RUNNING=8 SEEDS="0,1,2" ... bash examples/eval/eval_libero.sh
+#
+# For multi-node Ray cluster evaluation across all 4 LIBERO suites, use rl/scripts/eval_libero.sh.
 set -euo pipefail
 
-# resolved: the simulator machines' containers mount the repository at its resolved path
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
-cd "$ROOT"
+HARNESS=$ROOT/harness
+PYTHON=${RUA_HARNESS_PYTHON:-python3}
 
-# ---- user-adjustable ----
-WORK_DIR=${WORK_DIR:?the directory scripts/install.sh built}
-GPU=${GPU:?gb300 | h100}
-RUN=${RUN:?the run directory}
-ROLLOUT_NNODES=${ROLLOUT_NNODES:?the GPU machines of the Ray cluster, all started as rollout}
-MODEL=${MODEL:?the model directory to evaluate}
-# what a recipe knows of the model: its file of examples/models
-MODEL_FILE=${MODEL_FILE:-$ROOT/examples/models/qwen3_8_27b/qwen3_8_27b.sh}
-EVAL_STEP=${EVAL_STEP:?an integer: the step of the evaluated checkpoint}
-VERL_ENV=${VERL_ENV:-$WORK_DIR/envs/verl}
-# the head's own disk: the LOCAL_DIR scripts/start_ray_node.sh got there, with the caches of what is compiled
-LOCAL_DIR=${LOCAL_DIR:-/var/tmp/${USER:-$(id -un)}/fast_rua}
-# the episodes: files of src/fast_rua/envs/libero/configs or your own, comma-separated
-EPISODES=${EPISODES:-$ROOT/src/fast_rua/envs/libero/configs/libero_all.json}
-# trajectories per episode
-N=${N:-1}
-# token budgets; vLLM's max_model_len is their sum, at most the model's context
-MAX_PROMPT=${MAX_PROMPT:-4096}
-MAX_RESPONSE=${MAX_RESPONSE:-256000}
-# add "wandb" for Weights & Biases (WANDB_API_KEY in the machines' environment)
-LOGGER=${LOGGER:-'["console","file","tensorboard"]'}
-# ---- end user-adjustable ----
+MODE=${MODE:-single}                       # single | batch
+PROFILE=${PROFILE:-libero}                 # libero | libero_robotiq
+DEPTH=${DEPTH:-true}
+MAX_TURNS=${MAX_TURNS:-60}
+BUDGET_S=${BUDGET_S:-1800}
+IMAGES_MAX=${IMAGES_MAX:-20}
+IMAGES_LOW=${IMAGES_LOW:-14}
+OUT_DIR=${OUT_DIR:-$ROOT/runs/eval_libero}
 
-# the run's longest sequence
-MAX_MODEL_LEN=$((MAX_PROMPT + MAX_RESPONSE))
-# the model on this GPU: its arguments, its sizes, its answer parser and its image tokens
-# shellcheck source=../models/qwen3_8_27b/qwen3_8_27b.sh
-source "$MODEL_FILE"
+# shellcheck source=_common.sh
+source "$ROOT/examples/eval/_common.sh"
+start_eval_backend_if_needed
 
-# what the Ray workers read, next to the variables of src/fast_rua/configs/base.yaml
-ENV_VAR=+ray_kwargs.ray_init.runtime_env.env_vars
+export OPENAI_API_KEY=${OPENAI_API_KEY:-local-eval}
+export PYTHONPATH="$HARNESS/src${PYTHONPATH:+:$PYTHONPATH}"
+export NO_PROXY=${NO_PROXY:-*}
+export no_proxy=${no_proxy:-*}
 
-# ---- environment family ----
-# LIBERO: its servers on the rollout machines, one per CPU slot, each a simulator process in its environment,
-# rendering on the CPU
-TOOL_CONFIG=${TOOL_CONFIG:-$ROOT/src/fast_rua/envs/libero/configs/tool_config.yaml}
-# one 512 x 512 LIBERO frame in the model's tokens
-IMAGE_TOKENS=$(model_image_tokens "${IMAGE_WIDTH:-512}" "${IMAGE_HEIGHT:-512}")
-FAMILY_ARGS=(
-  "$ENV_VAR.LIBERO_CONFIG_PATH=$WORK_DIR/envs/libero/etc/libero"
-  "$ENV_VAR.LIBERO_PYTHON=$WORK_DIR/envs/libero/bin/python"
-  "$ENV_VAR.LIBERO_MESA_DIR=$WORK_DIR/envs/mesa"
-)
+if [[ "$MODE" == "batch" ]]; then
+  RUN_NAME=${RUN_NAME:-libero_$(date +%Y%m%d_%H%M%S)}
+  MAX_RUNNING=${MAX_RUNNING:-4}
+  SEEDS=${SEEDS:-"0"}
+  mkdir -p "$HARNESS/logs"
+  TODO="$HARNESS/logs/${RUN_NAME}.todo"
+  if [[ ! -s "$TODO" ]]; then
+    "$PYTHON" - "$SEEDS" "$TODO" <<'PY'
+import sys
+from pathlib import Path
+from rua_harness.benches.libero import protocol as P
 
-# ---- derived ----
-# images in one prompt: only the token budget bounds the observations
-LIMIT_IMAGES=$((MAX_MODEL_LEN / IMAGE_TOKENS))
-VERL_SRC=$ROOT/3rdparty/verl/src
-# the run directory, resolved: every machine's workers write there
-RUN_DIR=$(readlink -m "$RUN")
-FAST_RUA_LOG_DIR=$RUN_DIR/sim
-START_TIME=$(date -u +%Y%m%dT%H%M%SZ)
-
-# ---- parameter arrays ----
-DATA_ARGS=(
-  # the episodes go through the training rollout: its dataloader, rollout.n samples each, its session cap and refill
-  "data.train_files=[$EPISODES]"
-  "data.val_files=[$EPISODES]"
-  data.max_prompt_length="$MAX_PROMPT"
-  data.max_response_length="$MAX_RESPONSE"
-)
-
-ROLLOUT_ARGS=(
-  actor_rollout_ref.rollout.nnodes="$ROLLOUT_NNODES"
-  actor_rollout_ref.rollout.n_gpus_per_node="$GPUS_PER_NODE"
-  actor_rollout_ref.rollout.n="$N"
-  actor_rollout_ref.rollout.max_model_len="$MAX_MODEL_LEN"
-  +actor_rollout_ref.rollout.limit_images="$LIMIT_IMAGES"
-  actor_rollout_ref.rollout.multi_turn.tool_config_path="$TOOL_CONFIG"
-)
-
-TRAINER_ARGS=(
-  # the run directory: the config takes the workers' paths from it
-  run_dir="$RUN_DIR"
-  trainer.eval_step="$EVAL_STEP"
-  trainer.validation_data_dir="$RUN/val_dumps"
-  trainer.logger="$LOGGER"
-  trainer.experiment_name="$(basename "$RUN")"
-  # Hydra's record of a launch (composed config, overrides) goes to the run, not to the working directory
-  hydra.run.dir="$RUN/hydra/$START_TIME"
-  # sessions a replica keeps generating, refilled as episodes finish; the router pins each to a replica. The replicas'
-  # decoding slots, the agent loop's processes and the run's session cap follow from it (run_sizes of base.yaml)
-  run_sizes.sessions_per_replica="$SESSIONS_PER_REPLICA"
-)
-
-# the modules verl imports in every process, the driver's included: they register Fast-RUA's vLLM replica under
-# rollout.name=vllm and the model's answer parser under rollout.multi_turn.format
-EXTERNAL_MODULES=fast_rua.rollout.server,$MODEL_MODULES${EXTRA_MODULES:+,$EXTRA_MODULES}
-RAY_ARGS=(
-  "$ENV_VAR.VERL_USE_EXTERNAL_MODULES='$EXTERNAL_MODULES'"
-  # this tree's fast_rua and verl; src/fast_rua/utils/sitecustomize presizes each process's descriptor table
-  "$ENV_VAR.PYTHONPATH='$ROOT/src/fast_rua/utils/sitecustomize:$ROOT:$VERL_SRC'"
-  "$ENV_VAR.VERL_FILE_LOGGER_PATH=$RUN/metrics_$START_TIME.jsonl"
-  "${FAMILY_ARGS[@]}"
-)
-
-# ---- launch ----
-if [[ ${DRY_RUN:-0} == 1 ]]; then
-  printf '%q ' python -m fast_rua.eval.embodied "${DATA_ARGS[@]}" "${MODEL_ARGS[@]}" \
-    "${MODEL_ROLLOUT_ARGS[@]}" "${ROLLOUT_ARGS[@]}" "${TRAINER_ARGS[@]}" "${RAY_ARGS[@]}" "$@"
-  printf '\n'
-  exit 0
+seeds = [int(s) for s in sys.argv[1].split(",") if s.strip()]
+lines = [f"libero {task} {seed}" for task in P.tasks() for seed in seeds]
+Path(sys.argv[2]).write_text("\n".join(lines) + "\n", encoding="utf-8")
+print(f"Wrote {len(lines)} LIBERO episodes to {sys.argv[2]}")
+PY
+  fi
+  export RUA_HARNESS_API=openai
+  export RUA_HARNESS_API_BASE="$API_BASE"
+  export RUA_HARNESS_MODEL="$MODEL"
+  export RUA_HARNESS_SAM3_URL="$SAM3_URL"
+  export RUA_HARNESS_RESPONSES=false
+  export RUA_HARNESS_STREAM=false
+  export RUA_HARNESS_REASONING_EFFORT=""
+  export RUA_HARNESS_DEPTH="$DEPTH"
+  export RUA_HARNESS_MAX_TURNS="$MAX_TURNS"
+  export RUA_HARNESS_BUDGET_S="$BUDGET_S"
+  export RUA_HARNESS_IMAGES_MAX="$IMAGES_MAX"
+  export RUA_HARNESS_IMAGES_LOW="$IMAGES_LOW"
+  export GPUS="${GPUS:-$SIM_GPUS}"
+  export RUA_HARNESS_PYTHON="$PYTHON"
+  export EXTRA_ARGS="--profile ${PROFILE}${EXTRA_ARGS:+ $EXTRA_ARGS}"
+  bash "$HARNESS/scripts/bench_batch.sh" "$RUN_NAME" "$MAX_RUNNING"
+  exit $?
 fi
-mkdir -p "$RUN"
-# the environment of a GPU machine's processes for the one this recipe starts on the head, which imports vLLM and
-# Triton: they compile into the machine's caches, as in a Ray worker
-# shellcheck source=../../scripts/gpu_process_variables.sh
-source "$ROOT/scripts/gpu_process_variables.sh" "$VERL_ENV"
-export RAY_ADDRESS=${RAY_ADDRESS:-auto}
-export FAST_RUA_LOG_DIR
-export WANDB_DIR=$RUN
-export VERL_USE_EXTERNAL_MODULES=$EXTERNAL_MODULES
-export PYTHONPATH=$ROOT/src/fast_rua/utils/sitecustomize:$ROOT:$VERL_SRC${PYTHONPATH:+:$PYTHONPATH}
-# verl: the launch goes on only with the checkout scripts/install.sh verl built, the upstream commit of
-# 3rdparty/verl/UPSTREAM with 3rdparty/verl/patches
-bash "$ROOT/3rdparty/verl/scripts/checkout_verl.sh" --check | tee -a "$RUN/train.log"
-# next to the driver, the progress panel's non-interactive mode: a line per refresh into RUN/progress.log, the numbers
-# in RUN/progress.json
-python -m fast_rua.monitor.progress_panel \
-  --target "$N" \
-  --group "$N" \
-  --run "$RUN" \
-  --json \
-  >> "$RUN/progress.log" 2>&1 &
-PROGRESS_PID=$!
-# it may have ended already
-trap 'kill "$PROGRESS_PID" 2> /dev/null || true' EXIT
-# appended: a resumed run keeps one log
-python -m fast_rua.eval.embodied \
-  "${DATA_ARGS[@]}" \
-  "${MODEL_ARGS[@]}" \
-  "${MODEL_ROLLOUT_ARGS[@]}" \
-  "${ROLLOUT_ARGS[@]}" \
-  "${TRAINER_ARGS[@]}" \
-  "${RAY_ARGS[@]}" \
-  "$@" 2>&1 | tee -a "$RUN/train.log"
+
+TASK=${TASK:-libero_spatial_t0}
+SEED=${SEED:-0}
+: "${RUA_HARNESS_LIBERO_PYTHON:?Set RUA_HARNESS_LIBERO_PYTHON to the LIBERO simulator Python}"
+
+CMD=(
+  "$PYTHON" -u -m rua_harness.benches.run
+  --bench libero
+  --task "$TASK"
+  --seed "$SEED"
+  --profile "$PROFILE"
+  --python "$RUA_HARNESS_LIBERO_PYTHON"
+  --egl "$EGL"
+  --out "$OUT_DIR"
+  --set api=openai
+  --set "api_base=$API_BASE"
+  --set "model=$MODEL"
+  --set "sam3_url=$SAM3_URL"
+  --set responses=false
+  --set stream=false
+  --set reasoning_effort=
+  --set "depth=$DEPTH"
+  --set "max_turns=$MAX_TURNS"
+  --set "budget_s=$BUDGET_S"
+  --set "images_max=$IMAGES_MAX"
+  --set "images_low=$IMAGES_LOW"
+)
+if [[ -n "${RUA_HARNESS_LIBERO_ENV:-}" ]]; then
+  CMD+=(--env-file "$RUA_HARNESS_LIBERO_ENV")
+fi
+
+"${CMD[@]}" "$@"

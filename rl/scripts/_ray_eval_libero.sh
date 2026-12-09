@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Evaluates a model on LIBERO-plus's perturbed tasks (all, 10030 episodes) without training (src/fast_rua/eval/embodied.py):
+# Evaluates a model on LIBERO's four suites (libero_all, 2000 episodes) without training (src/fast_rua/eval/embodied.py):
 # the training rollout on the episodes, every finished group recorded instead of trained on, every GPU machine serving
 # vLLM replicas. Records and a summary land in RUN/val_dumps/eval_<EVAL_STEP>{.jsonl,_summary.json}. Run it on the Ray
 # head of a cluster started with scripts/start_ray_node.sh, every GPU machine as rollout (examples/README.md). Extra
 # arguments are Hydra overrides:
 #   WORK_DIR=<work dir> GPU=<gb300 | h100> ROLLOUT_NNODES=<rollout machines> MODEL=<model dir> \
-#     EVAL_STEP=<an integer, the checkpoint's step> RUN=<run dir> bash examples/eval/eval_libero_plus.sh
+#     EVAL_STEP=<an integer, the checkpoint's step> RUN=<run dir> bash examples/eval/eval_libero.sh
 set -euo pipefail
 
 # resolved: the simulator machines' containers mount the repository at its resolved path
@@ -24,8 +24,8 @@ EVAL_STEP=${EVAL_STEP:?an integer: the step of the evaluated checkpoint}
 VERL_ENV=${VERL_ENV:-$WORK_DIR/envs/verl}
 # the head's own disk: the LOCAL_DIR scripts/start_ray_node.sh got there, with the caches of what is compiled
 LOCAL_DIR=${LOCAL_DIR:-/var/tmp/${USER:-$(id -un)}/fast_rua}
-# the episodes: files of src/fast_rua/envs/libero_plus/configs or your own, comma-separated
-EPISODES=${EPISODES:-$ROOT/src/fast_rua/envs/libero_plus/configs/all.json}
+# the episodes: files of src/fast_rua/envs/libero/configs or your own, comma-separated
+EPISODES=${EPISODES:-$ROOT/src/fast_rua/envs/libero/configs/libero_all.json}
 # trajectories per episode
 N=${N:-1}
 # token budgets; vLLM's max_model_len is their sum, at most the model's context
@@ -45,17 +45,15 @@ source "$MODEL_FILE"
 ENV_VAR=+ray_kwargs.ray_init.runtime_env.env_vars
 
 # ---- environment family ----
-# LIBERO-plus: its servers on the rollout machines, one per CPU slot, each a simulator process in its environment,
+# LIBERO: its servers on the rollout machines, one per CPU slot, each a simulator process in its environment,
 # rendering on the CPU
-TOOL_CONFIG=$ROOT/src/fast_rua/envs/libero_plus/configs/tool_config.yaml
-# one 512 x 512 LIBERO-plus frame in the model's tokens
-IMAGE_TOKENS=$(model_image_tokens 512 512)
+TOOL_CONFIG=${TOOL_CONFIG:-$ROOT/src/fast_rua/envs/libero/configs/tool_config.yaml}
+# one 512 x 512 LIBERO frame in the model's tokens
+IMAGE_TOKENS=$(model_image_tokens "${IMAGE_WIDTH:-512}" "${IMAGE_HEIGHT:-512}")
 FAMILY_ARGS=(
-  "$ENV_VAR.LIBERO_CONFIG_PATH=$WORK_DIR/envs/libero_plus/etc/libero"
-  "$ENV_VAR.LIBERO_PYTHON=$WORK_DIR/envs/libero_plus/bin/python"
+  "$ENV_VAR.LIBERO_CONFIG_PATH=$WORK_DIR/envs/libero/etc/libero"
+  "$ENV_VAR.LIBERO_PYTHON=$WORK_DIR/envs/libero/bin/python"
   "$ENV_VAR.LIBERO_MESA_DIR=$WORK_DIR/envs/mesa"
-  # LIBERO-plus's sensor noise runs ImageMagick
-  "$ENV_VAR.MAGICK_HOME='$WORK_DIR/envs/imagemagick'"
 )
 
 # ---- derived ----
@@ -101,7 +99,7 @@ TRAINER_ARGS=(
 
 # the modules verl imports in every process, the driver's included: they register Fast-RUA's vLLM replica under
 # rollout.name=vllm and the model's answer parser under rollout.multi_turn.format
-EXTERNAL_MODULES=fast_rua.rollout.server,$MODEL_MODULES
+EXTERNAL_MODULES=fast_rua.rollout.server,$MODEL_MODULES${EXTRA_MODULES:+,$EXTRA_MODULES}
 RAY_ARGS=(
   "$ENV_VAR.VERL_USE_EXTERNAL_MODULES='$EXTERNAL_MODULES'"
   # this tree's fast_rua and verl; src/fast_rua/utils/sitecustomize presizes each process's descriptor table
@@ -111,6 +109,12 @@ RAY_ARGS=(
 )
 
 # ---- launch ----
+if [[ ${DRY_RUN:-0} == 1 ]]; then
+  printf '%q ' python -m fast_rua.eval.embodied "${DATA_ARGS[@]}" "${MODEL_ARGS[@]}" \
+    "${MODEL_ROLLOUT_ARGS[@]}" "${ROLLOUT_ARGS[@]}" "${TRAINER_ARGS[@]}" "${RAY_ARGS[@]}" "$@"
+  printf '\n'
+  exit 0
+fi
 mkdir -p "$RUN"
 # the environment of a GPU machine's processes for the one this recipe starts on the head, which imports vLLM and
 # Triton: they compile into the machine's caches, as in a Ray worker

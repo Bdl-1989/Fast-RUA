@@ -53,4 +53,4 @@ if [[ ${RUA_HARNESS_BENCH:-libero} == libero_robotiq ]]; then
   done
 fi
 
-exec bash "$ROOT/examples/eval/eval_libero.sh" "${ARGS[@]}" "$@"
+exec bash "$ROOT/rl/scripts/_ray_eval_libero.sh" "${ARGS[@]}" "$@"

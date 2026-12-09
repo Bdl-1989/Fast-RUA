@@ -38,7 +38,7 @@ See the [project page](https://roboterax.github.io/Fast-RUA/) for the method, ex
 
 - **Full SFT + Online RL Infrastructure for Different VLM Backbones**: End-to-end SFT and online RL post-training infrastructure supporting multiple VLM backbones and model scales (**Qwen3.8-27B**, **Qwen3.5-9B**, **Qwen3.5-4B**), designed to extend cleanly to additional VLM foundation models.
 - **Unified 3D Perception & Control Harness (`harness/`)**: Shared Python 3D perception and control interface supporting multiple simulation environments and physical robot deployment.
-- **Real-Time Local Serving (`serving/`)**: Production-ready local vLLM (`serve_vllm.sh`) and optional `<1 s` DFlash2 speculative decoding (`serve_dflash.py`) with a local capture gateway (`local_gateway.py`).
+- **Real-Time Local Serving (`serving/`)**: Production-ready local vLLM (`serve_vllm.sh`) with `<1 s` DFlash2 speculative decoding by default (`SPEC_METHOD=dflash|mtp|none`, `serve_dflash.py`) and a local capture gateway (`local_gateway.py`).
 
 ## Repository Structure
 
@@ -47,7 +47,7 @@ Fast-RUA/
 ├── harness/        # 3D perception & control Python harness (`src/rua_harness`, SAM3, prompts, sim & FR3 backends)
 ├── sft/            # Concise robot-use SFT + 50:50 VQA co-training, data preparation, DeepSpeed configs
 ├── rl/             # Online GRPO RL & LIBERO/RoboLab evaluation launchers
-├── serving/        # Local standard vLLM (default) & optional <1s DFlash2 speculative serving, gateway
+├── serving/        # Local vLLM serving with <1s DFlash2 speculative decoding (default) / MTP / standard vLLM, gateway
 ├── src/            # Core distributed RL, rollout & environment engine (`fast_rua`)
 ├── 3rdparty/       # Third-party RL patches (verl, LMCache)
 ├── scripts/        # Environment installation, checkpoint export & Ray cluster utilities
@@ -123,53 +123,41 @@ See [`rl/README.md`](rl/README.md) for multi-node rollout setup (`rl/scripts/sta
 
 ### 3. LIBERO Evaluation
 
-Evaluate a trained checkpoint across the four LIBERO suites using distributed evaluation (`rl/scripts/eval_libero.sh`) or single-episode harness evaluation:
+Evaluate a checkpoint on LIBERO with one-click local serving (`examples/eval/eval_libero.sh`, defaults to DFlash2 speculative decoding; set `SPEC_METHOD=none` for standard vLLM) or multi-node Ray evaluation (`rl/scripts/eval_libero.sh`):
 
 ```bash
-# Distributed evaluation across LIBERO suites
-MODEL=/path/to/fast-rua-checkpoint \
+# One-click single-node evaluation via 3D rua_harness (add MODE=batch for full sweeps)
+MODEL_PATH=./checkpoints/Fast-RUA-27B-RL \
+DRAFT_MODEL=./checkpoints/Qwen3.8-27B-DFlash2 \
+SAM3_CHECKPOINT_PATH=/path/to/sam3.pt \
+RUA_HARNESS_LIBERO_PYTHON=/path/to/bench-libero/bin/python \
+RUA_HARNESS_LIBERO_ENV=/path/to/libero/env.sh \
+TASK=libero_spatial_t0 SEED=0 \
+  bash examples/eval/eval_libero.sh
+
+# Or multi-node Ray evaluation across all four LIBERO suites
+MODEL=./checkpoints/Fast-RUA-27B-RL \
 WORK_DIR=/path/to/fast-rua-work \
 RUA_HARNESS_BENCH=libero \
-EPISODES=src/fast_rua/envs/rua_harness/configs/libero_all_val.json \
   bash rl/scripts/eval_libero.sh
-
-# Or run a single episode against a local vLLM + gateway endpoint (see RoboLab section below)
-OPENAI_API_KEY=dummy PYTHONPATH=harness/src python3 -m rua_harness.benches.run \
-  --bench libero --task libero_spatial_t0 --seed 0 --profile libero \
-  --python /path/to/libero-env/bin/python \
-  --set api_base=http://127.0.0.1:48710/v1 --set model=fast-rua-qwen27b \
-  --set responses=false --set stream=false --set sam3_url=http://127.0.0.1:18300
 ```
 
-### 4. RoboLab Evaluation (2 Seeds)
+### 4. RoboLab-120 & Multi-Simulator Evaluation
 
-Zero-shot transfer evaluation on held-out **[RoboLab](https://github.com/NVlabs/RoboLab)-120** across **2 seeds (`seed=0` and `seed=1`, 120 tasks × 2 seeds = 240 episodes)**:
+Zero-shot transfer evaluation on held-out **[RoboLab](https://github.com/NVlabs/RoboLab)-120** (official `WRIST_LEFT` camera layout, 180-degree rotated wrist RGB-D, native tabletop height):
 
 ```bash
-# 1) Start SAM3 perception service + local vLLM server (set DRAFT_MODEL=... for optional <1s DFlash2)
-SAM3_CHECKPOINT_PATH=/path/to/sam3.pt bash harness/scripts/sam3_service.sh start 0 18300
-
-MODEL_PATH=/path/to/fast-rua-checkpoint \
-SERVED_NAME=fast-rua-qwen27b \
-CUDA_VISIBLE_DEVICES=0,1 PORT=18080 \
-  bash serving/serve_vllm.sh
-
-python3 serving/local_gateway.py \
-  --port 48710 --model fast-rua-qwen27b \
-  --upstream http://127.0.0.1:18080/v1/chat/completions
-
-# 2) Run RoboLab evaluation across 2 seeds (seed=0 and seed=1)
-for SEED in 0 1; do
-  OPENAI_API_KEY=dummy PYTHONPATH=harness/src python3 -m rua_harness.benches.run \
-    --bench robolab --task BananaInBowlTask \
-    --seed "$SEED" --height-seed "$SEED" \
-    --python /path/to/robolab-env/bin/python \
-    --set api_base=http://127.0.0.1:48710/v1 --set model=fast-rua-qwen27b \
-    --set responses=false --set stream=false --set sam3_url=http://127.0.0.1:18300
-done
+# One-click evaluation on RoboLab-120 (add MODE=batch SEEDS="0,1" MAX_RUNNING=8 for full 240-episode sweep)
+MODEL_PATH=./checkpoints/Fast-RUA-27B-RL \
+DRAFT_MODEL=./checkpoints/Qwen3.8-27B-DFlash2 \
+SAM3_CHECKPOINT_PATH=/path/to/sam3.pt \
+RUA_HARNESS_ROBOLAB_PYTHON=/path/to/robolab/bin/python \
+RUA_HARNESS_ROBOLAB_ENV=/path/to/robolab/env.sh \
+TASK=AnimalsInBinTask SEED=0 \
+  bash examples/eval/eval_robolab.sh
 ```
 
-For full 240-episode sweeps across all 120 tasks (listed in [`robolab_val.json`](src/fast_rua/envs/rua_harness/configs/robolab_val.json)) with seeds `0` and `1`, queue `robolab <TaskName> 0` and `robolab <TaskName> 1` into `harness/scripts/bench_batch.sh`.
+Unified one-click scripts for **RoboTwin 2.0** (`demo_randomized` & `demo_clean`), **RoboCasa**, and **RoboDojo** live alongside LIBERO and RoboLab in [`examples/eval/`](examples/eval/README.md) (`eval_robotwin.sh`, `eval_robocasa.sh`, `eval_robodojo.sh`).
 
 ### 5. Real-Robot Testing (Franka FR3)
 

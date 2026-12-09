@@ -1,7 +1,8 @@
-"""Launch a Fast-RUA vLLM server (standard vLLM by default, optional DFlash2 speculative decoding).
+"""Launch a Fast-RUA vLLM server with DFlash2 (default), MTP, or standard decoding.
 
-Pass ``--draft-model /path/to/Qwen3.8-27B-DFlash2`` to enable sub-second (<1 s) DFlash2
-speculative decoding for single-GPU B200 real-robot deployment.
+Use ``--spec-method dflash`` (default, with ``--draft-model /path/to/Qwen3.8-27B-DFlash2``)
+for sub-second (<1 s) DFlash2 speculative decoding, ``--spec-method mtp`` for checkpoints
+that retain MTP head weights, or ``--spec-method none`` for standard vLLM.
 """
 import argparse
 import json
@@ -17,10 +18,12 @@ import urllib.request
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True, help="Path to Fast-RUA Qwen3.8-27B checkpoint")
+    parser.add_argument("--spec-method", choices=("dflash", "mtp", "none"), default="dflash",
+                        help="Speculative decoding method: dflash (default), mtp, or none")
     parser.add_argument("--draft-model", type=Path, default=None,
-                        help="Optional path to Qwen3.8-27B-DFlash2 draft model (omit for standard vLLM)")
+                        help="Path to Qwen3.8-27B-DFlash2 draft model (required for --spec-method dflash)")
     parser.add_argument("--served-model-name", default=None,
-                        help="Served model name (default: fast-rua-qwen27b, or fast-rua-qwen27b-dflash with --draft-model)")
+                        help="Served model name (default: fast-rua-qwen27b, or fast-rua-qwen27b-{dflash,mtp})")
     parser.add_argument("--gpu", default="0", help="CUDA_VISIBLE_DEVICES value (e.g. '0' or '0,1')")
     parser.add_argument("--tensor-parallel-size", "--tp", type=int, default=None,
                         help="Tensor parallel size (defaults to number of GPUs in --gpu)")
@@ -34,7 +37,8 @@ def main():
                         help="Max batched tokens (default: 8192 standard vLLM, 4096 DFlash2)")
     parser.add_argument("--gpu-memory-utilization", type=float, default=None,
                         help="GPU memory utilization (default: 0.85 standard vLLM, 0.65 DFlash2)")
-    parser.add_argument("--num-speculative-tokens", type=int, default=7)
+    parser.add_argument("--num-speculative-tokens", type=int, default=None,
+                        help="Speculative tokens per step (default: 7 for dflash, 3 for mtp)")
     parser.add_argument("--max-images", type=int, default=None,
                         help="Max images per prompt (default: 100 standard vLLM, 32 DFlash2)")
     parser.add_argument("--temperature", type=float, default=0.0)
@@ -46,21 +50,38 @@ def main():
     parser.add_argument("--log-file", type=Path, default=None)
     args = parser.parse_args()
 
-    use_dflash = args.draft_model is not None
+    spec_method = args.spec_method
+    use_dflash = spec_method == "dflash"
+    use_mtp = spec_method == "mtp"
     if not args.model.is_dir():
         raise FileNotFoundError(f"Model directory not found: {args.model}")
-    if use_dflash and not args.draft_model.is_dir():
-        raise FileNotFoundError(f"DFlash2 draft model directory not found: {args.draft_model}")
+    if use_dflash:
+        if args.draft_model is None:
+            raise ValueError("--spec-method dflash requires --draft-model /path/to/Qwen3.8-27B-DFlash2 "
+                             "(or pass --spec-method mtp / --spec-method none)")
+        if not args.draft_model.is_dir():
+            raise FileNotFoundError(f"DFlash2 draft model directory not found: {args.draft_model}")
+    if use_mtp:
+        idx_path = args.model / "model.safetensors.index.json"
+        if idx_path.exists():
+            wm = json.loads(idx_path.read_text(encoding="utf-8")).get("weight_map", {})
+            if not any("mtp" in k.lower() for k in wm):
+                raise ValueError(
+                    f"--spec-method mtp requested, but {args.model} has no MTP weights in model.safetensors.index.json. "
+                    "Use --spec-method dflash (default) or --spec-method none."
+                )
 
     gpu_str = str(args.gpu)
     gpu_count = len([g for g in gpu_str.split(",") if g.strip()])
     tp_size = args.tensor_parallel_size or max(1, gpu_count)
-    served_name = args.served_model_name or ("fast-rua-qwen27b-dflash" if use_dflash else "fast-rua-qwen27b")
+    default_name = f"fast-rua-qwen27b-{spec_method}" if spec_method in ("dflash", "mtp") else "fast-rua-qwen27b"
+    served_name = args.served_model_name or default_name
     max_model_len = args.max_model_len or (131072 if use_dflash else 65536)
     max_num_seqs = args.max_num_seqs or (1 if use_dflash else 48)
     max_num_batched_tokens = args.max_num_batched_tokens or (4096 if use_dflash else 8192)
     gpu_mem_util = args.gpu_memory_utilization if args.gpu_memory_utilization is not None else (0.65 if use_dflash else 0.85)
     max_images = args.max_images or (32 if use_dflash else 100)
+    num_spec_tokens = args.num_speculative_tokens if args.num_speculative_tokens is not None else (7 if use_dflash else 3)
 
     command = [
         args.python, "-m", "vllm.entrypoints.cli.main", "serve", str(args.model),
@@ -90,7 +111,7 @@ def main():
         }
         speculative = {
             "method": "dflash",
-            "num_speculative_tokens": args.num_speculative_tokens,
+            "num_speculative_tokens": num_spec_tokens,
             "draft_sample_method": "probabilistic",
             "model": str(args.draft_model),
         }
@@ -102,6 +123,16 @@ def main():
             "--enable-chunked-prefill",
             "--seed", "42",
             "--compilation-config", json.dumps(compilation),
+            "--speculative-config", json.dumps(speculative),
+        ]
+    elif use_mtp:
+        speculative = {
+            "method": "mtp",
+            "num_speculative_tokens": num_spec_tokens,
+        }
+        command += [
+            "--enable-prefix-caching",
+            "--enable-chunked-prefill",
             "--speculative-config", json.dumps(speculative),
         ]
 
@@ -139,7 +170,7 @@ def main():
         start_new_session=True,
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    mode = "DFlash2" if use_dflash else "standard vLLM"
+    mode = "DFlash2" if use_dflash else ("MTP" if use_mtp else "standard vLLM")
     ready = False
     try:
         while proc.poll() is None and not stopped:

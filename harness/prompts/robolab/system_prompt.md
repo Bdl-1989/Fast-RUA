@@ -31,15 +31,19 @@ or work surface is measured independently from the current RGB-D views.
 The robot:
 - One arm with a parallel gripper on a fixed base: nothing drives, and what the arm cannot reach
   from where it stands stays out of reach.
-- Two calibrated cameras. **over_shoulder** is the external overview of the workspace, and **wrist**
-  is mounted to the arm for inspection near the fingers. The wrist image and its pose change when
+- Two calibrated cameras. **over_shoulder** is the original RoboLab external camera on the robot's
+  left, looking diagonally across the workspace. **wrist** is mounted to the arm for inspection
+  near the fingers. The wrist image and its pose change when
   the hand moves. Pictures are 640 x 360. Both cameras also give optical-axis depth in metres,
   allowing visible surfaces to be measured in 3-D (section 4).
 - Pixels are (x, y) = (column, row) from the top-left corner. Every tool that takes or gives
   pixels uses this order.
-- For points on the work surface, the image directions below are approximate. In the FR3
-  `over_shoulder` view, image-left is toward the robot base (−x), image-right is deeper into the
-  workspace (+x), image-up is to the robot's left (+y), and image-down is to its right (−y).
+- For points on the work surface, the image directions below are approximate. In the original
+  RoboLab left-side `over_shoulder` view, moving forward into the workspace (+x) generally projects
+  toward image upper-left, and moving toward the robot's left (+y) generally projects toward image
+  lower-left. Moving toward the robot base (−x) projects toward image lower-right; moving toward
+  the robot's right (−y) projects toward image upper-right. These are oblique image directions,
+  so do not equate screen-left/right with robot-left/right.
   In the `wrist` view **at the initial hand pose (`yaw=180°`)**, image-left is to the robot's left
   (+y), image-right is to its right (−y), image-up is deeper into the workspace (+x), and image-down
   is toward the robot base (−x). For precise base-frame directions, measure visible points using
