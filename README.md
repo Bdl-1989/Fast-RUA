@@ -80,6 +80,26 @@ huggingface-cli download Haodong082399/Fast-RUA-27B-RL --local-dir ./checkpoints
 modelscope download --model haodong123/Fast-RUA-27B-RL --local_dir ./checkpoints/Fast-RUA-27B-RL
 ```
 
+## Installation
+
+Fast-RUA separates its runtimes cleanly into modular environments (using a PEAR-style `scripts/install.sh` pinned installer under a shared `WORK_DIR`, plus standalone benchmark setup scripts under `harness/scripts/setup/`):
+
+```bash
+# 1. 3D perception & control harness (+ SAM3 service)
+pip install -r harness/requirements.txt
+
+# 2. RL training, vLLM serving & pinned simulator runtimes (brings its own uv + micromamba)
+export WORK_DIR=/path/to/fast-rua-work
+bash scripts/install.sh libero_run    # verl + LIBERO + GPU verification (or: verl, server, robolab, robodojo)
+
+# 3. Optional standalone benchmark venvs for 3D rua_harness evaluation (creates harness/.venvs/bench-*)
+bash harness/scripts/setup/setup_libero.sh
+bash harness/scripts/setup/setup_robocasa.sh
+bash harness/scripts/setup/setup_robotwin.sh
+```
+
+See [`docs/getting_started/installation.md`](docs/getting_started/installation.md) for the full target table (`verl`, `server`, `robolab`, `robodojo`, `evalscope`, `rua_harness_host`, etc.), CPU-node build instructions, SFT / DFlash2 serving requirements, and [`harness/config/env.example.sh`](harness/config/env.example.sh) environment variables.
+
 ## Quick Start
 
 ### 1. SFT Training (`sft/`)
