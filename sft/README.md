@@ -97,4 +97,19 @@ python3 sft/scripts/prepare_action_dataset.py \
   --model /path/to/Qwen3.8-27B
 ```
 
-We also release our sanitized simulation Action SFT dataset (**`Fast-RUA-SFT-Action`**, 33,932 train + 255 val turns across LIBERO/LIBERO-PRO, RoboCasa, RoboTwin 2.0, and RoboDojo) on [Hugging Face](https://huggingface.co/datasets/Haodong082399/Fast-RUA-SFT-Action) and [ModelScope](https://www.modelscope.cn/datasets/haodong123/Fast-RUA-SFT-Action).
+## Released SFT Datasets
+
+| Dataset | Contents | Hugging Face | ModelScope |
+| :--- | :--- | :--- | :--- |
+| **Fast-RUA-SFT-Action** | 33,932 train + 255 val concise simulation decision turns (LIBERO/LIBERO-PRO, RoboCasa, RoboTwin 2.0, RoboDojo) | [Haodong082399/Fast-RUA-SFT-Action](https://huggingface.co/datasets/Haodong082399/Fast-RUA-SFT-Action) | [haodong123/Fast-RUA-SFT-Action](https://www.modelscope.cn/datasets/haodong123/Fast-RUA-SFT-Action) |
+| **Fast-RUA-SFT-VQA** | 100,722 thinking-mode VQA teacher turns (`<= 8,192` answer tokens) from FineVision & LLaVA-OneVision-1.5 for 50:50 co-training | [Haodong082399/Fast-RUA-SFT-VQA](https://huggingface.co/datasets/Haodong082399/Fast-RUA-SFT-VQA) | [haodong123/Fast-RUA-SFT-VQA](https://www.modelscope.cn/datasets/haodong123/Fast-RUA-SFT-VQA) |
+
+```bash
+# Example: download & extract Fast-RUA-SFT-VQA for TEACHER_DATA
+huggingface-cli download --repo-type dataset Haodong082399/Fast-RUA-SFT-VQA --local-dir ./datasets/Fast-RUA-SFT-VQA
+# Or from ModelScope:
+# modelscope download --dataset haodong123/Fast-RUA-SFT-VQA --local_dir ./datasets/Fast-RUA-SFT-VQA
+
+cd ./datasets/Fast-RUA-SFT-VQA
+for f in images_shards/images_*.tar; do tar -xf "$f"; done
+```
