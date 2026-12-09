@@ -15,8 +15,8 @@ COMMAND=${1:?serve | run <replicas, host:port,...>}
 WORK_DIR=${WORK_DIR:?the directory scripts/install.sh built}
 GPU=${GPU:?gb300 | h100}
 MODEL=${MODEL:?the model directory}
-# what a recipe knows of the model: its file of examples/models
-MODEL_FILE=${MODEL_FILE:-$ROOT/examples/models/qwen3_8_27b/qwen3_8_27b.sh}
+# what a recipe knows of the model: its file of rl/models
+MODEL_FILE=${MODEL_FILE:-$ROOT/rl/models/qwen3_8_27b.sh}
 NAME=${NAME:?the name the model is served under}
 RUN=${RUN:?the run directory}
 VERL_ENV=${VERL_ENV:-$WORK_DIR/envs/verl}
@@ -35,7 +35,7 @@ ROUTER_START_S=10
 # ---- end user-adjustable ----
 
 # the model on this GPU: the GPUs of a replica and its server's own flags
-# shellcheck source=../models/qwen3_8_27b/qwen3_8_27b.sh
+# shellcheck source=../../rl/models/qwen3_8_27b.sh
 source "$MODEL_FILE"
 
 # One replica per TP GPUs of this machine, each an OpenAI API in the model card's thinking mode, with the reasoning

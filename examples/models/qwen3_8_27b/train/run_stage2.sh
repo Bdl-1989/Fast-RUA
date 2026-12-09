@@ -42,8 +42,8 @@ LOGGER=${LOGGER:-'["console","file","tensorboard"]'}
 # the run's longest sequence
 MAX_MODEL_LEN=$((MAX_PROMPT + MAX_RESPONSE))
 # the model on this GPU: its arguments, its sizes, its answer parser and its image tokens
-# shellcheck source=../qwen3_8_27b.sh
-source "$ROOT/examples/models/qwen3_8_27b/qwen3_8_27b.sh"
+# shellcheck source=../../../../rl/models/qwen3_8_27b.sh
+source "${FAST_RUA_MODEL_RECIPE:-${MODEL_FILE:-$ROOT/rl/models/qwen3_8_27b.sh}}"
 
 # ---- derived ----
 TOOL_CONFIG=$ROOT/src/fast_rua/envs/libero/configs/tool_config.yaml

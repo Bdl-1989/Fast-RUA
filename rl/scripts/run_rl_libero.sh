@@ -67,4 +67,4 @@ if [[ ${RUA_HARNESS_BENCH:-libero} == libero_robotiq ]]; then
   done
 fi
 
-exec bash "$ROOT/examples/models/qwen3_8_27b/train/run_stage1.sh" "${ARGS[@]}" "$@"
+exec bash "$ROOT/rl/scripts/_launch_grpo.sh" "${ARGS[@]}" "$@"

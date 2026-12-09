@@ -18,8 +18,8 @@ GPU=${GPU:?gb300 | h100}
 RUN=${RUN:?the run directory}
 ROLLOUT_NNODES=${ROLLOUT_NNODES:?the GPU machines of the Ray cluster, all started as rollout}
 MODEL=${MODEL:?the model directory to evaluate}
-# what a recipe knows of the model: its file of examples/models
-MODEL_FILE=${MODEL_FILE:-$ROOT/examples/models/qwen3_8_27b/qwen3_8_27b.sh}
+# what a recipe knows of the model: its file of rl/models
+MODEL_FILE=${MODEL_FILE:-$ROOT/rl/models/qwen3_8_27b.sh}
 EVAL_STEP=${EVAL_STEP:?an integer: the step of the evaluated checkpoint}
 VERL_ENV=${VERL_ENV:-$WORK_DIR/envs/verl}
 # the head's own disk: the LOCAL_DIR scripts/start_ray_node.sh got there, with the caches of what is compiled
@@ -38,7 +38,7 @@ LOGGER=${LOGGER:-'["console","file","tensorboard"]'}
 # the run's longest sequence
 MAX_MODEL_LEN=$((MAX_PROMPT + MAX_RESPONSE))
 # the model on this GPU: its arguments, its sizes, its answer parser and its image tokens
-# shellcheck source=../models/qwen3_8_27b/qwen3_8_27b.sh
+# shellcheck source=../models/qwen3_8_27b.sh
 source "$MODEL_FILE"
 
 # what the Ray workers read, next to the variables of src/fast_rua/configs/base.yaml

@@ -92,7 +92,7 @@ bash scripts/install.sh libero_run   # on a GPU node: skips built steps and runs
 | Variable | Target | Meaning |
 | :--- | :--- | :--- |
 | `WORK_DIR` | all | Shared work directory holding `envs/`, caches, and tools (**required**) |
-| `MODEL_FILE` | `libero_run`, `download_model.sh` | Model recipe to download (default: `examples/models/qwen3_8_27b/qwen3_8_27b.sh`) |
+| `MODEL_FILE` | `libero_run`, `download_model.sh` | Model recipe to download (default: `rl/models/qwen3_8_27b.sh`) |
 | `CUDA_ARCH` | `verl`, `libero_run` | Target GPU compute capability when cross-building (`10.3` for Blackwell/GB300, `9.0` for H100/H200) |
 | `MAX_JOBS` | `verl`, `libero_run` | Parallel C++/CUDA build jobs (default: CPU count, capped at 64; ~5 GB RAM per job) |
 | `NO_GPU=1` | `verl` | Skip GPU-compiled extensions (sufficient for CPU-only unit tests) |

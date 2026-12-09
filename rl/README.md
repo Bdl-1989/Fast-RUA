@@ -12,7 +12,9 @@ Online GRPO RL (`N=8` rollouts per initial state, terminal `1`/`0` completion re
 - **Non-thinking concise mode**: `enable_thinking=false`, `format=rua_harness_native`, concise SFT-aligned prompt (`max_turns=60`)
 - **Adaptive initial-state downweighting**: enabled by default (`INITIAL_STATE_SAMPLING=true`, `skip_probability=0.8`, `recovery_groups=1`, `recovery_min_failures=2`); set `INITIAL_STATE_SAMPLING=false` to disable.
 
-## Scripts
+## Scripts & Model Recipes
+- `models/qwen3_8_27b.sh`: Hardware & model recipe for Qwen3.8-27B (`gb300` / `b200` / `h100`); override with `MODEL_FILE=...` or `FAST_RUA_MODEL_RECIPE=...` to plug in another backbone.
+- `scripts/_launch_grpo.sh`: Shared model-agnostic GRPO Ray/veRL training launcher.
 - `scripts/env_paths.sh`: Parameterized environment defaults (`RUA_HARNESS_ROOT` defaults to `$FAST_RUA_ROOT/harness`).
 - `scripts/libero_profile.sh`: Switches between `libero` and `libero_robotiq`.
 - `scripts/start_rollout_node.sh`: Starts node-local SAM3 (`harness/scripts/sam3_service.sh`) and joins the Ray rollout cluster.
