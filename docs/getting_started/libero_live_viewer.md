@@ -176,3 +176,53 @@ PATH="$LIBERO_ENV/bin:$PATH" env -u MODEL_PATH \
 This starts a fresh episode. The terminal prints a JSON summary with `success` and the `record` path under `runs/eval_libero/`. Press `Ctrl+C` in the evaluation terminal to stop early.
 
 With live recording enabled, the headless launcher completed the task in 134 of 220 simulator steps and recorded 10 mask overlays and six agent turns. The MuJoCo launcher passed its state-copy check. A full run with the desktop window remains unverified.
+
+## RoboTwin 2.0 · Dual-arm packing
+
+The `place_cans_plasticbox` task uses two arms to pack cans into a tote. It reuses the vLLM and SAM3 services above and runs in a separate RoboTwin simulator environment. [RoboTwin evaluation guide](../../examples/eval/README.md#robotwin-20-demo_randomized--demo_clean)
+
+### Install the simulator
+
+The installer uses the Python 3.11 interpreter from the LIBERO setup, creates `harness/.venvs/bench-robotwin`, and downloads about 15 GB of asset archives. The proxy exports apply only to the install and assume port `7897` is your HTTP or mixed proxy port.
+
+```bash
+cd /home/teleop-rw8/Projects/Fast-RUA
+
+(
+  export http_proxy=http://127.0.0.1:7897 https_proxy=http://127.0.0.1:7897
+  export HTTP_PROXY="$http_proxy" HTTPS_PROXY="$https_proxy"
+  unset ALL_PROXY all_proxy
+
+  BASE_PY="$PWD/harness/.venvs/bench-libero/bin/python" \
+    bash harness/scripts/setup/setup_robotwin.sh
+)
+```
+
+### Run one packing episode
+
+Keep vLLM on port `18080` with `MAX_MODEL_LEN=16384` and SAM3 on port `18300`. From the repository root, run:
+
+```bash
+env -u MODEL_PATH \
+  API_BASE=http://127.0.0.1:18080/v1 \
+  MODEL=fast-rua-qwen27b \
+  SAM3_URL=http://127.0.0.1:18300 \
+  RUA_HARNESS_PYTHON=/home/teleop-rw8/Projects/fast-rua-work/envs/server/bin/python \
+  RUA_HARNESS_ROBOTWIN_PYTHON="$PWD/harness/.venvs/bench-robotwin/bin/python" \
+  RUA_HARNESS_ROBOTWIN_ENV="$PWD/harness/.bench-data/robotwin/env.sh" \
+  TASK_CONFIG=demo_randomized TASK=place_cans_plasticbox SEED=100000 \
+  bash examples/eval/eval_robotwin.sh --set max_tokens=2048 --set record_live_view=true
+```
+
+The launcher prints `success` and the episode record path under `runs/eval_robotwin_demo_randomized/`. On this workstation, the first packing run reached step 158 before the model request exceeded the 16,384-token context limit. The viewer can still open its recorded frames and model turns.
+
+### View the RoboTwin episode
+
+Open the browser viewer in a spare terminal. Use port `8877` to keep it separate from the LIBERO viewer on port `8876`. [Open the RoboTwin viewer](http://127.0.0.1:8877)
+
+```bash
+python3 harness/scripts/view_libero_episode.py \
+  --results runs/eval_robotwin_demo_randomized --port 8877
+```
+
+Select the head camera or either wrist camera in **Camera frame**. The viewer refreshes the latest saved snapshots while the episode runs. **Model turns** shows the recorded inputs and responses. The default RoboTwin RGB launcher records SAM3 events, so mask previews are shown only when the episode includes saved overlay images.

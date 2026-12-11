@@ -18,10 +18,11 @@ const gpuTemplate = byId("gpu-card");
 
 const gpuHistory = new Map();
 const turnInputs = new Map();
-let episode = {episode: null, masks: [], inputs: [], replies: []};
+let episode = {episode: null, cameras: {}, masks: [], inputs: [], replies: []};
 let turns = [];
 let selectedTurn = null;
 let sceneSignature = null;
+let sceneChoice = null;
 let responseKey = null;
 let inputKey = null;
 
@@ -37,6 +38,9 @@ function showStatus(text, state) {
 
 function updateRun() {
   const result = episode.result;
+  const title = episode.simulator ? `${episode.simulator} viewer` : "Episode viewer";
+  byId("viewer-title").textContent = title;
+  document.title = `${title} · Fast-RUA`;
   byId("episode-id").textContent = episode.episode || "Waiting for an episode";
   byId("model-name").textContent = episode.model || "—";
   const {step, step_limit: stepLimit} = episode;
@@ -52,18 +56,26 @@ function maskLabel(mask) {
   return mask.prompt.text || "Point prompt";
 }
 
+const cameraLabels = {
+  agentview: "External camera",
+  head: "Head camera",
+  wrist: "Wrist camera",
+  left_wrist: "Left wrist camera",
+  right_wrist: "Right wrist camera",
+};
+
 function updateSceneOptions() {
-  const signature = `${Boolean(episode.scene)}/${episode.masks.length}`;
+  const cameras = Object.keys(episode.cameras);
+  const signature = `${cameras.join(",")}/${episode.masks.length}`;
   if (sceneSignature === signature) return;
-  const choice = picker.value || "latest";
-  const options = [new Option("Latest SAM3 overlay", "latest")];
-  if (episode.scene) options.push(new Option("Simulator camera", "camera"));
+  const options = episode.masks.length ? [new Option("Latest SAM3 overlay", "latest")] : [];
+  for (const camera of cameras) options.push(new Option(cameraLabels[camera] || camera, camera));
   for (const mask of [...episode.masks].reverse()) {
     options.push(new Option(`${mask.t}s · ${mask.cam} · ${maskLabel(mask)}`, mask.preview));
   }
-  picker.replaceChildren(...options);
-  picker.value = options.some(option => option.value === choice) ? choice : "latest";
-  picker.disabled = options.length === 1;
+  picker.replaceChildren(...(options.length ? options : [new Option("No camera frames yet", "")]));
+  picker.value = options.some(option => option.value === sceneChoice) ? sceneChoice : options[0]?.value || "";
+  picker.disabled = options.length <= 1;
   sceneSignature = signature;
 }
 
@@ -71,10 +83,11 @@ function showScene() {
   const mask = picker.value === "latest"
     ? episode.masks.at(-1)
     : episode.masks.find(item => item.preview === picker.value);
-  const file = mask?.preview || episode.scene;
+  const camera = Object.hasOwn(episode.cameras, picker.value) ? picker.value : Object.keys(episode.cameras)[0];
+  const file = mask?.preview || episode.cameras[camera];
   const description = mask
     ? `${mask.cam} · ${maskLabel(mask)} · ${mask.found} ${mask.found === 1 ? "mask" : "masks"} · ${mask.t}s`
-    : "Simulator · External camera";
+    : `Simulator · ${cameraLabels[camera] || camera}`;
   overlay.hidden = !file;
   byId("scene-empty").hidden = Boolean(file);
   expandImage.disabled = !file;
@@ -82,7 +95,7 @@ function showScene() {
   const url = file ? imageUrl(episode.episode, file) : null;
   if (url && overlay.getAttribute("src") !== url) {
     overlay.src = url;
-    overlay.alt = mask ? "Camera image with SAM3 mask outlines" : "LIBERO external camera";
+    overlay.alt = mask ? "Camera image with SAM3 mask outlines" : cameraLabels[camera] || "Simulator camera";
   } else if (!url) {
     overlay.removeAttribute("src");
   }
@@ -360,6 +373,7 @@ async function refreshEpisode() {
     const data = await response.json();
     if (data.episode !== episode.episode) {
       sceneSignature = null;
+      sceneChoice = null;
       responseKey = null;
       inputKey = null;
       picker.replaceChildren();
@@ -367,7 +381,8 @@ async function refreshEpisode() {
       selectedTurn = null;
       followLatest.checked = true;
     }
-    episode = {...data, masks: data.masks || [], inputs: data.inputs || [], replies: data.replies || []};
+    episode = {...data, cameras: data.cameras || {}, masks: data.masks || [], inputs: data.inputs || [],
+      replies: data.replies || []};
     updateTurns();
     updateRun();
     updateSceneOptions();
@@ -379,7 +394,10 @@ async function refreshEpisode() {
   }
 }
 
-picker.addEventListener("change", showScene);
+picker.addEventListener("change", () => {
+  sceneChoice = picker.value;
+  showScene();
+});
 expandImage.addEventListener("click", () => {
   const enlarged = byId("expanded-image");
   enlarged.src = overlay.src;

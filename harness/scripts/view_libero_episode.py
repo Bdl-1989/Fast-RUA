@@ -1,4 +1,4 @@
-"""Show model inputs, agent replies, SAM3 masks, and GPU metrics for local LIBERO evaluation."""
+"""Show camera views, model inputs, replies, and GPU metrics for local simulator episodes."""
 
 import argparse
 from contextlib import suppress
@@ -31,21 +31,27 @@ def latest_episode(results: Path) -> dict:
         return {"episode": None}
     events = read_lines(episode / "events.jsonl")
     start = next((event for event in events if event.get("kind") == "start"), {})
+    facts = next((event.get("facts", {}) for event in events if event.get("kind") == "sim_open"), {})
     result = read_json(episode / "result.json")
     if result is None:
-        simulator = next((event for event in events if event.get("kind") == "sim_open"), {})
         cells = read_lines(episode / "cells.jsonl")
         step = cells[-1].get("step_after") if cells else None
-        step_limit = simulator.get("facts", {}).get("horizon")
+        step_limit = facts.get("horizon") or facts.get("step_limit")
     else:
         step, step_limit = result.get("step"), result.get("step_limit")
-    frames = sorted((episode / "frames").glob("*_agentview.jpg"))
-    scene = frames[-1] if frames else next((episode / "pictures").glob("*_start_agentview.jpg"), None)
+    camera_names = facts.get("cameras") or ("agentview", "wrist")
+    cameras = {}
+    for camera in camera_names:
+        frames = (episode / "frames").glob(f"cell*_{camera}.jpg")
+        scene = max(frames, default=None) or next((episode / "pictures").glob(f"*_start_{camera}.jpg"), None)
+        if scene:
+            cameras[camera] = str(scene.relative_to(episode))
     inputs = sorted(int(path.stem) for path in (episode / "inputs").glob("*.json") if path.stem.isdecimal())
     return {
         "episode": episode.name,
         "model": start.get("settings", {}).get("model"),
-        "scene": str(scene.relative_to(episode)) if scene else None,
+        "simulator": "RoboTwin" if facts.get("task_config") else "LIBERO",
+        "cameras": cameras,
         "step": step,
         "step_limit": step_limit,
         "masks": [event for event in events if event.get("kind") == "sam3" and event.get("preview")],
@@ -144,7 +150,7 @@ def main():
     args = parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.results = args.results.resolve()
-        print(f"LIBERO episode viewer at http://127.0.0.1:{server.server_port}", flush=True)
+        print(f"Episode viewer at http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
