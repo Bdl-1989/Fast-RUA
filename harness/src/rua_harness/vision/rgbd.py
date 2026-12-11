@@ -198,8 +198,10 @@ class _Candidate:
 
 class DepthScene:
     def __init__(self, url: str, *, cams: list[str], check_cam: Callable[[str], str], log=None,
-                 client: Sam3Client | None = None, closing_yaw: Callable = closing_yaw_robocasa):
+                 client: Sam3Client | None = None, closing_yaw: Callable = closing_yaw_robocasa,
+                 mask_preview: Callable[[np.ndarray, str, list[tuple[np.ndarray, str]]], str] | None = None):
         self.log = log or (lambda event: None)
+        self.mask_preview = mask_preview
         self.sam = client or Sam3Client(url)
         try:
             health = self.sam.health()
@@ -258,8 +260,12 @@ class DepthScene:
             raise Refused(f"the SAM3 service is not answering right now ({exc}); try again in a moment") from None
         except Sam3Error as exc:
             raise Refused(f"SAM3 refused the request: {exc}") from None
-        self.log({"kind": "sam3", "cam": view.cam, "prompt": {k: v for k, v in prompt.items() if v is not None},
-                  "found": len(found), "s": round(time.monotonic() - t0, 3)})
+        event = {"kind": "sam3", "cam": view.cam, "prompt": {k: v for k, v in prompt.items() if v is not None},
+                 "found": len(found), "s": round(time.monotonic() - t0, 3)}
+        if self.mask_preview is not None and found:
+            outlines = [(seg.mask, f"{i}. {seg.score:.2f}") for i, seg in enumerate(found, 1)]
+            event["preview"] = self.mask_preview(view.image, view.cam, outlines)
+        self.log(event)
         return found
 
     def register(self, view: DepthView, pixels: np.ndarray, label: str, score: float, prompt: dict) -> Mask:

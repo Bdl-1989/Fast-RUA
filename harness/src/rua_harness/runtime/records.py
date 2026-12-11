@@ -11,6 +11,7 @@
 * ``states.jsonl``     the arms after every action (joints, link6 pose, gripper)
 * ``pictures/``        every picture the model was shown (JPEG)
 * ``frames/``          the three cameras after each cell that moved the robot (JPEG)
+* ``masks/``           SAM3 mask previews when live viewing is enabled (JPEG)
 * ``workspace/``       the cell's working directory
 """
 
@@ -26,7 +27,7 @@ from typing import Any
 
 import numpy as np
 
-from ..vision.overlay import jpeg
+from ..vision.overlay import jpeg, render
 
 
 def _clean(text: str) -> str:
@@ -103,6 +104,14 @@ class Records:
     def frames(self, label: str, images: dict[str, np.ndarray]) -> None:
         for cam, image in images.items():
             (self.dir / "frames" / f"{_clean(label)}_{cam}.jpg").write_bytes(jpeg(image, 85))
+
+    def mask_preview(self, image: np.ndarray, cam: str, outlines: list[tuple[np.ndarray, str]]) -> str:
+        annotated, _ = render(image, cam=cam, outlines=outlines)
+        directory = self.dir / "masks"
+        directory.mkdir(exist_ok=True)
+        name = f"{time.time_ns()}_{_clean(cam)}.jpg"
+        (directory / name).write_bytes(jpeg(annotated))
+        return f"masks/{name}"
 
     def write_json(self, name: str, data: Any) -> None:
         tmp = self.dir / (name + ".tmp")

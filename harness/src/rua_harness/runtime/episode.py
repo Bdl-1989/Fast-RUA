@@ -92,6 +92,7 @@ class Settings:
     cell_idle_s: float = 150.0
     cell_total_s: float = 1800.0
     sam3_url: str = ""
+    record_live_view: bool = False
     #: RoboTwin 2.0: off (the default, as in our tests), perception works from the colour pictures and the
     #: camera models alone, as on RoboDojo (and the system prompt's ``*.rgb.md`` parts say so); on, it reads
     #: the depth pictures
@@ -260,6 +261,7 @@ class Episode:
                                 reply.reasoning if self.s.history_reasoning and self.s.api == "openai" else None)
             self.rec.event({"kind": "reply", "turn": self.turns, "text": reply.text,
                             "reasoning": reply.reasoning, "calls": [c["function"]["name"] for c in calls],
+                            **({"tool_calls": [c["function"] for c in calls]} if s.record_live_view else {}),
                             "finish_reason": reply.finish_reason, "usage": reply.usage,
                             "seconds": round(reply.seconds, 2), "attempts": reply.attempts})
             if not calls:

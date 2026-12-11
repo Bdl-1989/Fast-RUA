@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LIBERO episode viewer</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 24px; max-width: 1300px; background: #141920; color: #edf2f7;
+         font: 16px/1.45 Inter, system-ui, sans-serif; }
+  h1, h2, p { margin: 0 0 12px; }
+  h1 { font-size: 25px; }
+  h2 { font-size: 18px; }
+  #status, #mask-detail { color: #aab8c8; overflow-wrap: anywhere; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  section { background: #1e2631; border: 1px solid #374355; border-radius: 8px; padding: 16px; }
+  select { display: block; width: 100%; margin: 0 0 12px; padding: 8px; background: #141920;
+           color: inherit; border: 1px solid #526279; border-radius: 4px; }
+  figure { margin: 0; }
+  img { display: block; width: 100%; max-height: 68vh; object-fit: contain; }
+  img[hidden] { display: none; }
+  article { border-top: 1px solid #374355; padding: 12px 0 0; margin: 12px 0 0; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 7px 0; }
+  @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+</style>
+<h1>LIBERO episode</h1>
+<p id="status" role="status">Waiting for an episode</p>
+<main>
+  <section>
+    <h2><label for="masks">SAM3 masks</label></h2>
+    <select id="masks" disabled></select>
+    <figure>
+      <img id="overlay" alt="Camera image with SAM3 mask outlines" hidden>
+      <figcaption id="mask-detail">Waiting for a SAM3 segmentation</figcaption>
+    </figure>
+  </section>
+  <section>
+    <h2>Agent responses</h2>
+    <div id="replies">Waiting for a model response</div>
+  </section>
+</main>
+<script>
+  const statusLine = document.querySelector("#status");
+  const picker = document.querySelector("#masks");
+  const overlay = document.querySelector("#overlay");
+  const caption = document.querySelector("#mask-detail");
+  const replies = document.querySelector("#replies");
+  let episode = null;
+  let masks = [];
+  let replyCount = 0;
+
+  function showMask() {
+    const mask = masks[picker.selectedIndex];
+    overlay.hidden = !mask;
+    if (!mask) {
+      overlay.removeAttribute("src");
+      caption.textContent = "Waiting for a recorded SAM3 mask";
+      return;
+    }
+    const path = mask.preview.split("/").map(encodeURIComponent).join("/");
+    overlay.src = `/image/${encodeURIComponent(episode)}/${path}`;
+    const prompt = mask.prompt.text ?? JSON.stringify(mask.prompt);
+    caption.textContent = `${mask.cam} · ${prompt} · ${mask.found} masks`;
+  }
+
+  function appendReply(reply) {
+    const entry = document.createElement("article");
+    const title = document.createElement("strong");
+    title.textContent = `Turn ${reply.turn} · ${reply.seconds}s · ${reply.finish_reason}`;
+    entry.append(title);
+    const lines = [reply.text, ...(reply.tool_calls ?? []).map(call => {
+      try {
+        const args = JSON.parse(call.arguments);
+        return call.name + "\n" + (typeof args.code === "string" ? args.code : JSON.stringify(args, null, 2));
+      } catch {
+        return call.name + "\n" + call.arguments;
+      }
+    })].filter(Boolean);
+    const content = document.createElement("pre");
+    content.textContent = lines.join("\n\n") || (reply.calls ?? []).join(", ");
+    entry.append(content);
+    replies.prepend(entry);
+  }
+
+  picker.addEventListener("change", showMask);
+  async function refresh() {
+    try {
+      const response = await fetch("/api/episode");
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (data.episode !== episode) {
+        episode = data.episode;
+        masks = [];
+        replyCount = 0;
+        picker.replaceChildren();
+        picker.disabled = true;
+        replies.textContent = "Waiting for a model response";
+        showMask();
+      }
+      if (!episode) {
+        statusLine.textContent = "Waiting for an episode";
+        return;
+      }
+      const outcome = data.result ? (data.result.success ? "Succeeded" : data.result.end) : "Running";
+      statusLine.textContent = `${episode} · ${outcome}`;
+      if (data.masks.length !== masks.length) {
+        const selection = picker.value;
+        const followLatest = picker.selectedIndex >= masks.length - 1;
+        masks = data.masks;
+        for (const mask of masks.slice(picker.options.length)) {
+          picker.add(new Option(`${mask.t}s · ${mask.cam} · ${mask.prompt.text ?? "Point prompt"}`, mask.preview));
+        }
+        picker.disabled = masks.length === 0;
+        if (followLatest) picker.selectedIndex = masks.length - 1;
+        else picker.value = selection;
+        showMask();
+      }
+      if (!replyCount && data.replies.length) replies.replaceChildren();
+      data.replies.slice(replyCount).forEach(appendReply);
+      replyCount = data.replies.length;
+    } catch {
+      statusLine.textContent = "Could not read the episode. Retrying…";
+    } finally {
+      window.setTimeout(refresh, 750);
+    }
+  }
+  refresh();
+</script>
+</html>

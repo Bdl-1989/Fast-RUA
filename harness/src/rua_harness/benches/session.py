@@ -359,7 +359,9 @@ class ArmSession(BenchSession):
         try:
             from ..vision.rgbd import DepthScene
 
-            return DepthScene(settings.sam3_url, cams=list(self.cams), check_cam=self.check_cam, log=self.rec.event)
+            preview = self.rec.mask_preview if settings.record_live_view else None
+            return DepthScene(settings.sam3_url, cams=list(self.cams), check_cam=self.check_cam,
+                              log=self.rec.event, mask_preview=preview)
         except Exception as exc:  # noqa: BLE001 - run without perception, and say so
             self.errors.append(f"perception unavailable: {exc}")
             self.rec.event({"kind": "perception_unavailable", "error": str(exc)})
