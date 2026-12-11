@@ -6,6 +6,7 @@ __pycache__/
 .ruff_cache/
 .venv/
 .venvs/
+/harness/.bench-data/
 work/
 runs/
 artifacts/
