@@ -59,7 +59,9 @@ cd /home/teleop-rw8/Projects/Fast-RUA
 python3 harness/scripts/view_libero_episode.py
 ```
 
-The panel opens the latest recorded episode under `runs/eval_libero/` immediately. To watch a fresh episode, keep the panel running and run the next block in Terminal 2. Its `--set record_live_view=true` option records SAM3 masks and model tool-call arguments. The page updates during the run. Pick a camera and prompt from the list to revisit an earlier mask.
+The panel opens the latest recorded episode under `runs/eval_libero/` immediately. To watch a fresh episode, keep the panel running and run the next block in Terminal 2. Its `--set record_live_view=true` option records SAM3 masks, model inputs, and tool-call arguments. The page updates during the run. Pick a camera and prompt from the list to revisit an earlier mask.
+
+Under **Model turns**, expand **Model input** to inspect the conversation sent with that request, including camera images, prior tool results, and tool definitions. The input becomes available while the model is responding. Episodes recorded before input capture was added show their existing replies and mask previews.
 
 The GPU panel samples `nvidia-smi` about once per second. For each visible NVIDIA GPU, it shows utilization over the last 60 seconds, VRAM use, temperature, and power draw. These are whole-device measurements, so workloads such as vLLM, SAM3, and rendering contribute to the same readings when they share a GPU.
 

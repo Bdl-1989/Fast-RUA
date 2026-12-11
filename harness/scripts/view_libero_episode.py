@@ -1,4 +1,4 @@
-"""Show SAM3 masks, agent replies, and GPU metrics for local LIBERO evaluation."""
+"""Show model inputs, agent replies, SAM3 masks, and GPU metrics for local LIBERO evaluation."""
 
 import argparse
 import csv
@@ -23,9 +23,11 @@ def latest_episode(results: Path) -> dict:
     if episode is None:
         return {"episode": None}
     events = read_lines(episode / "events.jsonl")
+    inputs = sorted(int(path.stem) for path in (episode / "inputs").glob("*.json") if path.stem.isdecimal())
     return {
         "episode": episode.name,
         "masks": [event for event in events if event.get("kind") == "sam3" and event.get("preview")],
+        "inputs": inputs,
         "replies": [event for event in events if event.get("kind") == "reply"],
         "result": read_json(episode / "result.json"),
     }
@@ -81,9 +83,16 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/gpu":
                 body = json.dumps(gpu_metrics()).encode()
                 content_type = "application/json"
+            elif path.startswith("/api/input/"):
+                _, _, _, episode, turn = path.split("/")
+                if not episode or not turn.isascii() or not turn.isdecimal() or len(turn) > 6:
+                    raise ValueError("Invalid model input path")
+                body = inside(results, f"{episode}/inputs/{int(turn):03d}.json").read_bytes()
+                content_type = "application/json"
             else:
                 parts = path.split("/")
-                if len(parts) != 5 or parts[1] != "image" or parts[3] != "masks" or not parts[4].endswith(".jpg"):
+                if (len(parts) != 5 or parts[1] != "image" or parts[3] not in ("masks", "pictures")
+                        or not parts[4].endswith(".jpg")):
                     self.send_error(404)
                     return
                 body = inside(results, "/".join(parts[2:])).read_bytes()

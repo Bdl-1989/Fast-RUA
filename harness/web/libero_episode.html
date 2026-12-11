@@ -27,6 +27,11 @@
   img[hidden] { display: none; }
   article { border-top: 1px solid #374355; padding: 12px 0 0; margin: 12px 0 0; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 7px 0; }
+  details { margin: 8px 0; }
+  summary { cursor: pointer; color: #91d5ee; }
+  .input-messages { max-height: 65vh; overflow: auto; padding: 8px; border: 1px solid #374355; border-radius: 4px; }
+  .input-messages > div + div { margin-top: 12px; padding-top: 12px; border-top: 1px solid #374355; }
+  .input-messages img { width: auto; max-width: 100%; max-height: 45vh; }
   @media (max-width: 700px) {
     main { grid-template-columns: 1fr; }
     .gpu-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -64,8 +69,8 @@
     </figure>
   </section>
   <section>
-    <h2>Agent responses</h2>
-    <div id="replies">Waiting for a model response</div>
+    <h2>Model turns</h2>
+    <div id="replies">Waiting for the model</div>
   </section>
 </main>
 <script>
@@ -78,6 +83,7 @@
   const gpuCards = document.querySelector("#gpu-cards");
   const gpuTemplate = document.querySelector("#gpu-card");
   const gpuHistory = new Map();
+  const turnCards = new Map();
   let episode = null;
   let masks = [];
   let replyCount = 0;
@@ -90,29 +96,120 @@
       caption.textContent = "Waiting for a recorded SAM3 mask";
       return;
     }
-    const path = mask.preview.split("/").map(encodeURIComponent).join("/");
-    overlay.src = `/image/${encodeURIComponent(episode)}/${path}`;
+    overlay.src = imageUrl(episode, mask.preview);
     const prompt = mask.prompt.text ?? JSON.stringify(mask.prompt);
     caption.textContent = `${mask.cam} · ${prompt} · ${mask.found} masks`;
   }
 
-  function appendReply(reply) {
-    const entry = document.createElement("article");
-    const title = document.createElement("strong");
-    title.textContent = `Turn ${reply.turn} · ${reply.seconds}s · ${reply.finish_reason}`;
-    entry.append(title);
-    const lines = [reply.text, ...(reply.tool_calls ?? []).map(call => {
-      try {
-        const args = JSON.parse(call.arguments);
-        return call.name + "\n" + (typeof args.code === "string" ? args.code : JSON.stringify(args, null, 2));
-      } catch {
-        return call.name + "\n" + call.arguments;
-      }
-    })].filter(Boolean);
+  function imageUrl(episodeName, file) {
+    const path = file.split("/").map(encodeURIComponent).join("/");
+    return `/image/${encodeURIComponent(episodeName)}/${path}`;
+  }
+
+  function codeBlock(text) {
     const content = document.createElement("pre");
-    content.textContent = lines.join("\n\n") || (reply.calls ?? []).join(", ");
-    entry.append(content);
-    replies.prepend(entry);
+    content.textContent = text;
+    return content;
+  }
+
+  function toolCallText(call) {
+    try {
+      const args = JSON.parse(call.arguments);
+      return call.name + "\n" + (typeof args?.code === "string" ? args.code : JSON.stringify(args, null, 2));
+    } catch {
+      return call.name + "\n" + call.arguments;
+    }
+  }
+
+  function turnCard(turn) {
+    if (!turnCards.has(turn)) {
+      if (!turnCards.size) replies.replaceChildren();
+      const entry = document.createElement("article");
+      const title = document.createElement("strong");
+      title.textContent = `Turn ${turn}`;
+      const response = document.createElement("div");
+      response.textContent = "Waiting for the model response";
+      entry.append(title, response);
+      replies.prepend(entry);
+      turnCards.set(turn, {entry, response, input: null});
+    }
+    return turnCards.get(turn);
+  }
+
+  function appendReply(reply) {
+    const {response} = turnCard(reply.turn);
+    const lines = [reply.text, ...(reply.tool_calls ?? []).map(toolCallText)].filter(Boolean);
+    const label = document.createElement("div");
+    label.textContent = `Response · ${reply.seconds}s · ${reply.finish_reason}`;
+    response.replaceChildren(label, codeBlock(lines.join("\n\n") || (reply.calls ?? []).join(", ")));
+  }
+
+  function renderModelInput(episodeName, data) {
+    const messages = document.createElement("div");
+    messages.className = "input-messages";
+    for (const message of data.messages) {
+      const entry = document.createElement("div");
+      const label = document.createElement("strong");
+      label.textContent = message.role;
+      entry.append(label);
+      if (message.role === "system") {
+        entry.replaceChildren(collapsible("System prompt", codeBlock(message.content)));
+      } else if (typeof message.content === "string" && message.content) {
+        entry.append(codeBlock(message.content));
+      } else if (Array.isArray(message.content)) {
+        for (const part of message.content) {
+          if (part.type === "text") entry.append(codeBlock(part.text));
+          if (part.type === "picture" && part.file) {
+            const image = document.createElement("img");
+            image.src = imageUrl(episodeName, part.file);
+            image.alt = `Model input picture ${part.number}`;
+            image.loading = "lazy";
+            entry.append(image);
+          }
+        }
+      }
+      if (message.reasoning) entry.append(collapsible("Prior assistant reasoning", codeBlock(message.reasoning)));
+      for (const call of message.tool_calls ?? []) entry.append(codeBlock(toolCallText(call.function)));
+      messages.append(entry);
+    }
+    if (data.tools.length) {
+      messages.append(collapsible("Tool definitions", codeBlock(JSON.stringify(data.tools, null, 2))));
+    }
+    return messages;
+  }
+
+  function collapsible(label, content) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = label;
+    details.append(summary, content);
+    return details;
+  }
+
+  function addModelInput(turn) {
+    const card = turnCard(turn);
+    if (card.input) return;
+    const episodeName = episode;
+    const content = document.createElement("div");
+    card.input = collapsible("Model input", content);
+    card.entry.insertBefore(card.input, card.response);
+    let fetching = false;
+    let loaded = false;
+    card.input.addEventListener("toggle", async () => {
+      if (!card.input.open || fetching || loaded) return;
+      fetching = true;
+      content.textContent = "Loading model input…";
+      try {
+        const response = await fetch(`/api/input/${encodeURIComponent(episodeName)}/${turn}`);
+        if (!response.ok) throw new Error();
+        content.replaceChildren(renderModelInput(episodeName, await response.json()));
+        loaded = true;
+      } catch {
+        content.textContent = "Could not load model input. Close and reopen to retry.";
+      } finally {
+        fetching = false;
+      }
+    });
   }
 
   picker.addEventListener("change", showMask);
@@ -192,7 +289,8 @@
         replyCount = 0;
         picker.replaceChildren();
         picker.disabled = true;
-        replies.textContent = "Waiting for a model response";
+        turnCards.clear();
+        replies.textContent = "Waiting for the model";
         showMask();
       }
       if (!episode) {
@@ -200,7 +298,8 @@
         return;
       }
       const outcome = data.result ? (data.result.success ? "Succeeded" : data.result.end) : "Running";
-      statusLine.textContent = `${episode} · ${outcome}`;
+      const inputNote = data.result && !data.inputs.length ? " · Model inputs were not recorded" : "";
+      statusLine.textContent = `${episode} · ${outcome}${inputNote}`;
       if (data.masks.length !== masks.length) {
         const selection = picker.value;
         const followLatest = picker.selectedIndex >= masks.length - 1;
@@ -213,8 +312,15 @@
         else picker.value = selection;
         showMask();
       }
-      if (!replyCount && data.replies.length) replies.replaceChildren();
-      data.replies.slice(replyCount).forEach(appendReply);
+      const inputs = new Set(data.inputs);
+      const newReplies = new Map(data.replies.slice(replyCount).map(reply => [reply.turn, reply]));
+      const turns = [...new Set([...inputs, ...newReplies.keys()])].sort((first, second) => first - second);
+      const lastReply = data.replies.at(-1)?.turn ?? 0;
+      for (const turn of turns) {
+        if (inputs.has(turn)) addModelInput(turn);
+        if (newReplies.has(turn)) appendReply(newReplies.get(turn));
+        if (data.result && turn > lastReply) turnCard(turn).response.textContent = "No model response recorded";
+      }
       replyCount = data.replies.length;
     } catch {
       statusLine.textContent = "Could not read the episode. Retrying…";

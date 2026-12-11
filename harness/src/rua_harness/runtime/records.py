@@ -12,6 +12,7 @@
 * ``pictures/``        every picture the model was shown (JPEG)
 * ``frames/``          the three cameras after each cell that moved the robot (JPEG)
 * ``masks/``           SAM3 mask previews when live viewing is enabled (JPEG)
+* ``inputs/``          per-turn conversation and tools when live viewing is enabled (JSON)
 * ``workspace/``       the cell's working directory
 """
 
@@ -112,6 +113,10 @@ class Records:
         name = f"{time.time_ns()}_{_clean(cam)}.jpg"
         (directory / name).write_bytes(jpeg(annotated))
         return f"masks/{name}"
+
+    def model_input(self, turn: int, messages: list[dict], tools: list[dict]) -> None:
+        (self.dir / "inputs").mkdir(exist_ok=True)
+        self.write_json(f"inputs/{turn:03d}.json", {"messages": messages, "tools": tools})
 
     def write_json(self, name: str, data: Any) -> None:
         tmp = self.dir / (name + ".tmp")

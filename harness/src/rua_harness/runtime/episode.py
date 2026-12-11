@@ -245,6 +245,8 @@ class Episode:
             if dropped:
                 self.rec.event({"kind": "pictures_dropped", "numbers": dropped, "total": self.conv.dropped,
                                 "thinking_cleared": self.conv.thinking_cleared})
+            if s.record_live_view:
+                self.rec.model_input(self.turns + 1, self.conv.for_record(), self.tools)
             try:
                 reply = self.gateway.ask(self.conv.wire(), self.tools, deadline=self.deadline,
                                          stop=lambda: self.session.over)
