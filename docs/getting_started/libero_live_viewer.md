@@ -237,3 +237,91 @@ python3 harness/scripts/view_libero_episode.py \
 ```
 
 Select the head camera or either wrist camera in **Camera frame**. The browser updates as those snapshots are saved. **Model turns** shows the recorded inputs and responses. The default RoboTwin RGB launcher records SAM3 events, so mask previews are shown only when the episode includes saved overlay images.
+
+## Isaac Lab Factory · Fast-RUA agent
+
+Use the existing `fast-rua-qwen27b` vLLM endpoint for agent decisions and Isaac Lab Factory for physics and low-level control. Start with peg insertion in a single environment. The combined demo requires a Factory adapter and runner registration, which are still to be implemented. [Fast-RUA evaluation runner](../../harness/src/rua_harness/benches/run.py) · [Factory task registration](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/source/isaaclab_tasks/isaaclab_tasks/direct/factory/__init__.py)
+
+### Install Isaac Sim and Isaac Lab
+
+Use Isaac Sim `5.1.0`, Isaac Lab `v2.3.2`, and a dedicated Python 3.11 environment. On this workstation, APT returned `403 Forbidden` for the system CMake package. The Isaac Lab installer checks for `cmake` on `PATH`, so install it in the activated environment. `git` and `build-essential` are already installed. The Factory environment's `pip` was verified after the interrupted upgrade. [Isaac Lab installation guide](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/docs/source/setup/installation/pip_installation.rst) · [CMake check](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/isaaclab.sh#L27-L43)
+
+```bash
+FACTORY_ENV="$HOME/Projects/isaac-factory-env"
+FACTORY_REPO="$HOME/Projects/IsaacLab-Factory"
+
+if [ ! -x "$FACTORY_ENV/bin/python" ]; then
+  "$HOME/Projects/Fast-RUA/harness/.venvs/bench-libero/bin/python" \
+    -m venv "$FACTORY_ENV"
+fi
+source "$FACTORY_ENV/bin/activate"
+
+python -m pip --version
+python -m pip install 'cmake<4'
+cmake --version
+python -m pip install "isaacsim[all,extscache]==5.1.0" \
+  --extra-index-url https://pypi.nvidia.com
+python -m pip install --upgrade torch==2.7.0 torchvision==0.22.0 \
+  --index-url https://download.pytorch.org/whl/cu128
+
+git clone --depth 1 --branch v2.3.2 \
+  https://github.com/isaac-sim/IsaacLab.git "$FACTORY_REPO"
+cd "$FACTORY_REPO"
+./isaaclab.sh --install none
+```
+
+If the checkout already exists at `v2.3.2`, resume from the `cd` line. The simulator installation and launch have yet to be verified on this workstation.
+
+### Check the scene and cameras
+
+Run the scene and camera checks separately in an Ubuntu desktop terminal. Close the scene before starting the camera tutorial. On a single GPU, free the VRAM used by vLLM for these standalone checks. The combined demo needs enough VRAM for both processes, or a separate GPU host for vLLM. [Isaac Sim first launch](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/docs/source/setup/installation/include/pip_verify_isaacsim.rst) · [Isaac Lab RGB-D camera example](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/scripts/tutorials/04_sensors/run_usd_camera.py)
+
+```bash
+source "$HOME/Projects/isaac-factory-env/bin/activate"
+cd "$HOME/Projects/IsaacLab-Factory"
+FACTORY_TASK=Isaac-Factory-PegInsert-Direct-v0
+
+./isaaclab.sh -p scripts/environments/zero_agent.py \
+  --task "$FACTORY_TASK" --num_envs 1
+
+./isaaclab.sh -p scripts/tutorials/04_sensors/run_usd_camera.py \
+  --enable_cameras
+```
+
+The related Factory task IDs are `Isaac-Factory-GearMesh-Direct-v0` and `Isaac-Factory-NutThread-Direct-v0`.
+
+### Implement the Fast-RUA adapter
+
+Use the RoboLab adapter as a template. Run Isaac Sim in the Factory environment and the Fast-RUA episode loop in the existing harness environment. [RoboLab session](../../harness/src/rua_harness/benches/robolab/session.py) · [Simulator process and socket transport](../../harness/src/rua_harness/benches/session.py)
+
+| Piece | First implementation |
+| --- | --- |
+| `benches/factory/server.py` | Launch Isaac Lab with cameras enabled. Open one peg-insertion environment and serve `open`, `observe`, `state`, `move`, and `close` through the simulator socket. |
+| `benches/factory/session.py` and `proxy.py` | Connect the existing episode loop and Python tool to `robot.look()`, `robot.state()`, and `robot.goto(by=...)`. Return calibrated camera images and the robot's measured hand pose. |
+| Factory prompt and runner | Register the Factory backend and document the robot coordinate frame and motion units in the task prompt. The peg starts in the gripper, so the first task is alignment and insertion. |
+| Success and recording | Latch Factory's insertion-success metric before auto-reset. Record the simulator view and retain the Fast-RUA turn logs. The timeout signal marks the end of the episode. |
+
+The following is one translation control tick inside the simulator bridge. Here `env` is the initialized one-environment Gym wrapper and `goal_xyz_m` is a three-element tensor in the same frame and device as the fingertip pose. The controller's three rotational inputs stay at zero for this first movement check. [Factory controller and success source](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/source/isaaclab_tasks/isaaclab_tasks/direct/factory/factory_env.py)
+
+```python
+import torch
+
+factory = env.unwrapped
+error = goal_xyz_m - factory.fingertip_midpoint_pos[0]
+action = torch.zeros((1, 6), device=factory.device)
+action[0, :3] = (error / factory.pos_threshold[0]).clamp(-0.25, 0.25)
+obs, reward, terminated, truncated, info = env.step(action)
+```
+
+The `goto` implementation repeats a bounded step with fresh pose measurements until it reaches the tolerance, hits its step budget, or the episode ends. Validate the camera images, a known small move, the success metric, and video output before connecting Fast-RUA tool calls.
+
+### Record an optional NVIDIA baseline video
+
+The published Factory policy can verify the simulator and recorder before the Fast-RUA adapter is ready. Install RL Games only if you want to run this baseline. The script downloads the matching checkpoint and prints the `video_folder` path. Add `--headless` to record without opening the live viewer. [Isaac Lab playback script](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/scripts/reinforcement_learning/rl_games/play.py)
+
+```bash
+./isaaclab.sh --install rl_games
+./isaaclab.sh -p scripts/reinforcement_learning/rl_games/play.py \
+  --task Isaac-Factory-PegInsert-Direct-v0 --use_pretrained_checkpoint \
+  --num_envs 1 --video --video_length 300
+```
