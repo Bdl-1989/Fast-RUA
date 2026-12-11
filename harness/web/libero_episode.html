@@ -1,334 +1,115 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LIBERO episode viewer</title>
-<style>
-  * { box-sizing: border-box; }
-  body { margin: 0 auto; padding: 24px; max-width: 1300px; background: #141920; color: #edf2f7;
-         font: 16px/1.45 Inter, system-ui, sans-serif; }
-  h1, h2, p { margin: 0 0 12px; }
-  h1 { font-size: 25px; }
-  h2 { font-size: 18px; }
-  #status, #mask-detail { color: #aab8c8; overflow-wrap: anywhere; }
-  #gpu-panel { margin-bottom: 16px; }
-  #gpu-status { color: #aab8c8; margin: 0; }
-  .gpu-card + .gpu-card { border-top: 1px solid #374355; margin-top: 12px; padding-top: 12px; }
-  .gpu-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 8px 0 0; }
-  .gpu-metrics dt { color: #aab8c8; font-size: 13px; }
-  .gpu-metrics dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
-  .gpu-metrics canvas { display: block; width: 100%; max-width: 172px; margin-top: 4px; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-  section { background: #1e2631; border: 1px solid #374355; border-radius: 8px; padding: 16px; }
-  select { display: block; width: 100%; margin: 0 0 12px; padding: 8px; background: #141920;
-           color: inherit; border: 1px solid #526279; border-radius: 4px; }
-  figure { margin: 0; }
-  img { display: block; width: 100%; max-height: 68vh; object-fit: contain; }
-  img[hidden] { display: none; }
-  article { border-top: 1px solid #374355; padding: 12px 0 0; margin: 12px 0 0; }
-  pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 7px 0; }
-  details { margin: 8px 0; }
-  summary { cursor: pointer; color: #91d5ee; }
-  .input-messages { max-height: 65vh; overflow: auto; padding: 8px; border: 1px solid #374355; border-radius: 4px; }
-  .input-messages > div + div { margin-top: 12px; padding-top: 12px; border-top: 1px solid #374355; }
-  .input-messages img { width: auto; max-width: 100%; max-height: 45vh; }
-  @media (max-width: 700px) {
-    main { grid-template-columns: 1fr; }
-    .gpu-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-</style>
-<h1>LIBERO episode</h1>
-<p id="status" role="status">Waiting for an episode</p>
-<section id="gpu-panel" aria-labelledby="gpu-heading">
-  <h2 id="gpu-heading">GPU performance</h2>
-  <p id="gpu-status">Reading GPU metrics…</p>
-  <div id="gpu-cards"></div>
-</section>
-<template id="gpu-card">
-  <div class="gpu-card">
-    <strong data-gpu-name></strong>
-    <dl class="gpu-metrics">
-      <div>
-        <dt>Utilization · last 60 s</dt>
-        <dd data-utilization></dd>
-        <dd><canvas width="172" height="32" aria-hidden="true"></canvas></dd>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>LIBERO viewer · Fast-RUA</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/libero_episode.css">
+  <script src="/libero_episode.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="run-header">
+      <div class="run-title">
+        <div class="brand">FAST-RUA</div>
+        <h1>LIBERO viewer</h1>
+        <p id="episode-id" class="mono muted">Waiting for an episode</p>
       </div>
-      <div><dt>VRAM used / total</dt><dd data-memory></dd></div>
-      <div><dt>Temperature</dt><dd data-temperature></dd></div>
-      <div><dt>Power draw / limit</dt><dd data-power></dd></div>
-    </dl>
+      <div class="run-summary">
+        <span id="status" class="status" data-state="idle" role="status">Idle</span>
+        <dl class="run-stats">
+          <div><dt>Model</dt><dd id="model-name">—</dd></div>
+          <div><dt>Steps</dt><dd id="step-count">—</dd></div>
+          <div><dt>Turns</dt><dd id="turn-count">—</dd></div>
+        </dl>
+      </div>
+    </header>
+
+    <section class="panel telemetry" aria-labelledby="gpu-heading">
+      <div class="telemetry-heading">
+        <h2 id="gpu-heading">GPU performance</h2>
+        <span class="muted small">1 s refresh</span>
+      </div>
+      <p id="gpu-status" class="muted">Reading GPU metrics…</p>
+      <div id="gpu-cards"></div>
+    </section>
+    <template id="gpu-card">
+      <div class="gpu-card">
+        <div class="gpu-device"><span class="gpu-icon" aria-hidden="true"></span><strong data-gpu-name></strong></div>
+        <dl class="gpu-metrics">
+          <div class="gpu-utilization">
+            <dt>GPU utilization</dt><dd data-utilization></dd>
+            <dd class="gpu-chart"><canvas width="144" height="30" aria-hidden="true"></canvas><small>60 s</small></dd>
+          </div>
+          <div>
+            <dt>VRAM used</dt>
+            <dd><span data-memory></span><small data-memory-total></small></dd>
+            <dd><progress data-memory-bar max="100" aria-label="VRAM utilization" hidden></progress></dd>
+          </div>
+          <div><dt>Temperature</dt><dd data-temperature></dd></div>
+          <div><dt>Power draw</dt><dd><span data-power></span><small data-power-limit></small></dd></div>
+        </dl>
+      </div>
+    </template>
+
+    <main class="workspace">
+      <section class="panel" aria-labelledby="scene-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="scene-heading">Scene inspection</h2>
+            <p class="muted small">Simulator camera and SAM3 overlays</p>
+          </div>
+          <button type="button" id="expand-image" class="secondary" disabled>Expand image <span aria-hidden="true">↗</span></button>
+        </div>
+        <div class="scene-controls">
+          <label for="masks">Camera frame</label>
+          <select id="masks" disabled></select>
+        </div>
+        <figure class="scene">
+          <div class="scene-media">
+            <p id="scene-empty" class="muted">Waiting for a camera frame</p>
+            <img id="overlay" alt="" hidden>
+          </div>
+          <figcaption id="mask-detail" class="scene-caption">No camera frame recorded yet</figcaption>
+        </figure>
+      </section>
+
+      <section class="panel turn-panel" aria-labelledby="turn-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="turn-heading">Model turns</h2>
+            <p class="muted small" id="turn-detail">Waiting for the first turn</p>
+          </div>
+          <label class="follow-toggle"><input id="follow-latest" type="checkbox" checked> Follow latest</label>
+        </div>
+        <div class="turn-controls">
+          <div class="turn-picker">
+            <label class="visually-hidden" for="turn-select">Model turn</label>
+            <button class="secondary icon-button" id="previous-turn" type="button" aria-label="Previous turn" disabled>‹</button>
+            <select id="turn-select" disabled><option>No turns yet</option></select>
+            <button class="secondary icon-button" id="next-turn" type="button" aria-label="Next turn" disabled>›</button>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Turn content">
+            <button type="button" id="response-tab" role="tab" aria-selected="true" aria-controls="response-panel">Response</button>
+            <button type="button" id="input-tab" role="tab" aria-selected="false" aria-controls="input-panel" tabindex="-1">Model input</button>
+          </div>
+        </div>
+        <div id="response-panel" class="turn-content" role="tabpanel" aria-labelledby="response-tab" tabindex="0">
+          <p class="empty muted">Model responses appear here as the episode runs.</p>
+        </div>
+        <div id="input-panel" class="turn-content" role="tabpanel" aria-labelledby="input-tab" tabindex="0" hidden></div>
+      </section>
+    </main>
   </div>
-</template>
-<main>
-  <section>
-    <h2><label for="masks">SAM3 masks</label></h2>
-    <select id="masks" disabled></select>
-    <figure>
-      <img id="overlay" alt="Camera image with SAM3 mask outlines" hidden>
-      <figcaption id="mask-detail">Waiting for a SAM3 segmentation</figcaption>
-    </figure>
-  </section>
-  <section>
-    <h2>Model turns</h2>
-    <div id="replies">Waiting for the model</div>
-  </section>
-</main>
-<script>
-  const statusLine = document.querySelector("#status");
-  const picker = document.querySelector("#masks");
-  const overlay = document.querySelector("#overlay");
-  const caption = document.querySelector("#mask-detail");
-  const replies = document.querySelector("#replies");
-  const gpuStatus = document.querySelector("#gpu-status");
-  const gpuCards = document.querySelector("#gpu-cards");
-  const gpuTemplate = document.querySelector("#gpu-card");
-  const gpuHistory = new Map();
-  const turnCards = new Map();
-  let episode = null;
-  let masks = [];
-  let replyCount = 0;
 
-  function showMask() {
-    const mask = masks[picker.selectedIndex];
-    overlay.hidden = !mask;
-    if (!mask) {
-      overlay.removeAttribute("src");
-      caption.textContent = "Waiting for a recorded SAM3 mask";
-      return;
-    }
-    overlay.src = imageUrl(episode, mask.preview);
-    const prompt = mask.prompt.text ?? JSON.stringify(mask.prompt);
-    caption.textContent = `${mask.cam} · ${prompt} · ${mask.found} masks`;
-  }
-
-  function imageUrl(episodeName, file) {
-    const path = file.split("/").map(encodeURIComponent).join("/");
-    return `/image/${encodeURIComponent(episodeName)}/${path}`;
-  }
-
-  function codeBlock(text) {
-    const content = document.createElement("pre");
-    content.textContent = text;
-    return content;
-  }
-
-  function toolCallText(call) {
-    try {
-      const args = JSON.parse(call.arguments);
-      return call.name + "\n" + (typeof args?.code === "string" ? args.code : JSON.stringify(args, null, 2));
-    } catch {
-      return call.name + "\n" + call.arguments;
-    }
-  }
-
-  function turnCard(turn) {
-    if (!turnCards.has(turn)) {
-      if (!turnCards.size) replies.replaceChildren();
-      const entry = document.createElement("article");
-      const title = document.createElement("strong");
-      title.textContent = `Turn ${turn}`;
-      const response = document.createElement("div");
-      response.textContent = "Waiting for the model response";
-      entry.append(title, response);
-      replies.prepend(entry);
-      turnCards.set(turn, {entry, response, input: null});
-    }
-    return turnCards.get(turn);
-  }
-
-  function appendReply(reply) {
-    const {response} = turnCard(reply.turn);
-    const lines = [reply.text, ...(reply.tool_calls ?? []).map(toolCallText)].filter(Boolean);
-    const label = document.createElement("div");
-    label.textContent = `Response · ${reply.seconds}s · ${reply.finish_reason}`;
-    response.replaceChildren(label, codeBlock(lines.join("\n\n") || (reply.calls ?? []).join(", ")));
-  }
-
-  function renderModelInput(episodeName, data) {
-    const messages = document.createElement("div");
-    messages.className = "input-messages";
-    for (const message of data.messages) {
-      const entry = document.createElement("div");
-      const label = document.createElement("strong");
-      label.textContent = message.role;
-      entry.append(label);
-      if (message.role === "system") {
-        entry.replaceChildren(collapsible("System prompt", codeBlock(message.content)));
-      } else if (typeof message.content === "string" && message.content) {
-        entry.append(codeBlock(message.content));
-      } else if (Array.isArray(message.content)) {
-        for (const part of message.content) {
-          if (part.type === "text") entry.append(codeBlock(part.text));
-          if (part.type === "picture" && part.file) {
-            const image = document.createElement("img");
-            image.src = imageUrl(episodeName, part.file);
-            image.alt = `Model input picture ${part.number}`;
-            image.loading = "lazy";
-            entry.append(image);
-          }
-        }
-      }
-      if (message.reasoning) entry.append(collapsible("Prior assistant reasoning", codeBlock(message.reasoning)));
-      for (const call of message.tool_calls ?? []) entry.append(codeBlock(toolCallText(call.function)));
-      messages.append(entry);
-    }
-    if (data.tools.length) {
-      messages.append(collapsible("Tool definitions", codeBlock(JSON.stringify(data.tools, null, 2))));
-    }
-    return messages;
-  }
-
-  function collapsible(label, content) {
-    const details = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = label;
-    details.append(summary, content);
-    return details;
-  }
-
-  function addModelInput(turn) {
-    const card = turnCard(turn);
-    if (card.input) return;
-    const episodeName = episode;
-    const content = document.createElement("div");
-    card.input = collapsible("Model input", content);
-    card.entry.insertBefore(card.input, card.response);
-    let fetching = false;
-    let loaded = false;
-    card.input.addEventListener("toggle", async () => {
-      if (!card.input.open || fetching || loaded) return;
-      fetching = true;
-      content.textContent = "Loading model input…";
-      try {
-        const response = await fetch(`/api/input/${encodeURIComponent(episodeName)}/${turn}`);
-        if (!response.ok) throw new Error();
-        content.replaceChildren(renderModelInput(episodeName, await response.json()));
-        loaded = true;
-      } catch {
-        content.textContent = "Could not load model input. Close and reopen to retry.";
-      } finally {
-        fetching = false;
-      }
-    });
-  }
-
-  picker.addEventListener("change", showMask);
-
-  function showGpu(gpu, now) {
-    let state = gpuHistory.get(gpu.id);
-    if (!state) {
-      const card = gpuTemplate.content.firstElementChild.cloneNode(true);
-      card.querySelector("[data-gpu-name]").textContent = `GPU ${gpu.index} · ${gpu.name}`;
-      gpuCards.append(card);
-      state = {card, samples: []};
-      gpuHistory.set(gpu.id, state);
-    }
-    const {card} = state;
-    const utilization = gpu.utilization;
-    card.querySelector("[data-utilization]").textContent = utilization == null ? "—" : `${utilization}%`;
-    const gib = mib => mib == null ? "—" : `${(mib / 1024).toFixed(1)} GiB`;
-    card.querySelector("[data-memory]").textContent = `${gib(gpu.memory_used_mib)} / ${gib(gpu.memory_total_mib)}`;
-    card.querySelector("[data-temperature]").textContent = gpu.temperature_c == null ? "—" : `${gpu.temperature_c} °C`;
-    const watts = power => power == null ? "—" : `${Math.round(power)} W`;
-    card.querySelector("[data-power]").textContent = `${watts(gpu.power_w)} / ${watts(gpu.power_limit_w)}`;
-
-    const start = now - 60000;
-    state.samples = state.samples.filter(sample => sample.time >= start);
-    if (utilization != null) state.samples.push({time: now, utilization});
-    const canvas = card.querySelector("canvas");
-    const context = canvas.getContext("2d");
-    const {width, height} = canvas;
-    context.clearRect(0, 0, width, height);
-    context.strokeStyle = "#70c9e8";
-    context.lineWidth = 2;
-    context.beginPath();
-    for (const sample of state.samples) {
-      const x = 1 + (width - 2) * (sample.time - start) / 60000;
-      const y = 1 + (height - 2) * (1 - sample.utilization / 100);
-      context.lineTo(x, y);
-    }
-    context.stroke();
-  }
-
-  async function refreshGpu() {
-    try {
-      const response = await fetch("/api/gpu");
-      if (!response.ok) throw new Error();
-      const {gpus, error} = await response.json();
-      gpuStatus.hidden = !error;
-      gpuStatus.textContent = error || "";
-      gpuCards.hidden = Boolean(error);
-      if (!error) {
-        const now = performance.now();
-        const available = new Set(gpus.map(gpu => gpu.id));
-        for (const [id, state] of gpuHistory) {
-          if (!available.has(id)) {
-            state.card.remove();
-            gpuHistory.delete(id);
-          }
-        }
-        for (const gpu of gpus) showGpu(gpu, now);
-      }
-    } catch {
-      gpuStatus.hidden = false;
-      gpuStatus.textContent = "Could not read GPU metrics. Retrying…";
-      gpuCards.hidden = true;
-    } finally {
-      window.setTimeout(refreshGpu, 1000);
-    }
-  }
-
-  async function refresh() {
-    try {
-      const response = await fetch("/api/episode");
-      if (!response.ok) throw new Error();
-      const data = await response.json();
-      if (data.episode !== episode) {
-        episode = data.episode;
-        masks = [];
-        replyCount = 0;
-        picker.replaceChildren();
-        picker.disabled = true;
-        turnCards.clear();
-        replies.textContent = "Waiting for the model";
-        showMask();
-      }
-      if (!episode) {
-        statusLine.textContent = "Waiting for an episode";
-        return;
-      }
-      const outcome = data.result ? (data.result.success ? "Succeeded" : data.result.end) : "Running";
-      const inputNote = data.result && !data.inputs.length ? " · Model inputs were not recorded" : "";
-      statusLine.textContent = `${episode} · ${outcome}${inputNote}`;
-      if (data.masks.length !== masks.length) {
-        const selection = picker.value;
-        const followLatest = picker.selectedIndex >= masks.length - 1;
-        masks = data.masks;
-        for (const mask of masks.slice(picker.options.length)) {
-          picker.add(new Option(`${mask.t}s · ${mask.cam} · ${mask.prompt.text ?? "Point prompt"}`, mask.preview));
-        }
-        picker.disabled = masks.length === 0;
-        if (followLatest) picker.selectedIndex = masks.length - 1;
-        else picker.value = selection;
-        showMask();
-      }
-      const inputs = new Set(data.inputs);
-      const newReplies = new Map(data.replies.slice(replyCount).map(reply => [reply.turn, reply]));
-      const turns = [...new Set([...inputs, ...newReplies.keys()])].sort((first, second) => first - second);
-      const lastReply = data.replies.at(-1)?.turn ?? 0;
-      for (const turn of turns) {
-        if (inputs.has(turn)) addModelInput(turn);
-        if (newReplies.has(turn)) appendReply(newReplies.get(turn));
-        if (data.result && turn > lastReply) turnCard(turn).response.textContent = "No model response recorded";
-      }
-      replyCount = data.replies.length;
-    } catch {
-      statusLine.textContent = "Could not read the episode. Retrying…";
-    } finally {
-      window.setTimeout(refresh, 750);
-    }
-  }
-  refreshGpu();
-  refresh();
-</script>
+  <dialog id="image-dialog" aria-labelledby="image-dialog-title">
+    <form method="dialog" class="dialog-header">
+      <strong id="image-dialog-title">Camera frame</strong>
+      <button class="secondary" type="submit" autofocus>Close</button>
+    </form>
+    <img id="expanded-image" alt="">
+  </dialog>
+</body>
 </html>

@@ -1,6 +1,7 @@
 """Show model inputs, agent replies, SAM3 masks, and GPU metrics for local LIBERO evaluation."""
 
 import argparse
+from contextlib import suppress
 import csv
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -12,7 +13,13 @@ from view_results import inside, read_json, read_lines
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGE = ROOT / "harness/web/libero_episode.html"
+WEB = ROOT / "harness/web"
+ASSETS = {
+    "/": (WEB / "libero_episode.html", "text/html; charset=utf-8"),
+    "/libero_episode.css": (WEB / "libero_episode.css", "text/css; charset=utf-8"),
+    "/libero_episode.js": (WEB / "libero_episode.js", "text/javascript; charset=utf-8"),
+    "/favicon.png": (ROOT / "assets/logo.png", "image/png"),
+}
 GPU_FIELDS = ("index", "uuid", "name", "utilization.gpu", "memory.used", "memory.total",
               "temperature.gpu", "power.draw", "power.limit")
 
@@ -23,13 +30,28 @@ def latest_episode(results: Path) -> dict:
     if episode is None:
         return {"episode": None}
     events = read_lines(episode / "events.jsonl")
+    start = next((event for event in events if event.get("kind") == "start"), {})
+    result = read_json(episode / "result.json")
+    if result is None:
+        simulator = next((event for event in events if event.get("kind") == "sim_open"), {})
+        cells = read_lines(episode / "cells.jsonl")
+        step = cells[-1].get("step_after") if cells else None
+        step_limit = simulator.get("facts", {}).get("horizon")
+    else:
+        step, step_limit = result.get("step"), result.get("step_limit")
+    frames = sorted((episode / "frames").glob("*_agentview.jpg"))
+    scene = frames[-1] if frames else next((episode / "pictures").glob("*_start_agentview.jpg"), None)
     inputs = sorted(int(path.stem) for path in (episode / "inputs").glob("*.json") if path.stem.isdecimal())
     return {
         "episode": episode.name,
+        "model": start.get("settings", {}).get("model"),
+        "scene": str(scene.relative_to(episode)) if scene else None,
+        "step": step,
+        "step_limit": step_limit,
         "masks": [event for event in events if event.get("kind") == "sam3" and event.get("preview")],
         "inputs": inputs,
         "replies": [event for event in events if event.get("kind") == "reply"],
-        "result": read_json(episode / "result.json"),
+        "result": result,
     }
 
 
@@ -75,8 +97,9 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(urlsplit(self.path).path)
         results = self.server.results
         try:
-            if path == "/":
-                body, content_type = PAGE.read_bytes(), "text/html; charset=utf-8"
+            if path in ASSETS:
+                asset, content_type = ASSETS[path]
+                body = asset.read_bytes()
             elif path == "/api/episode":
                 body = json.dumps(latest_episode(results), ensure_ascii=False).encode()
                 content_type = "application/json"
@@ -91,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
                 content_type = "application/json"
             else:
                 parts = path.split("/")
-                if (len(parts) != 5 or parts[1] != "image" or parts[3] not in ("masks", "pictures")
+                if (len(parts) != 5 or parts[1] != "image" or parts[3] not in ("masks", "pictures", "frames")
                         or not parts[4].endswith(".jpg")):
                     self.send_error(404)
                     return
@@ -100,13 +123,14 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, ValueError):
             self.send_error(404)
             return
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        with suppress(BrokenPipeError, ConnectionResetError):
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
     def log_message(self, format, *args):
         if self.path not in ("/api/episode", "/api/gpu"):
