@@ -200,23 +200,34 @@ cd /home/teleop-rw8/Projects/Fast-RUA
 
 ### Run one packing episode
 
-Keep vLLM on port `18080` with `MAX_MODEL_LEN=16384` and SAM3 on port `18300`. From the repository root, run:
+Use a 32,768-token context for the packing task. If vLLM is still running with the LIBERO setting of `MAX_MODEL_LEN=16384`, restart it with `MAX_MODEL_LEN=32768` and keep `MAX_NUM_SEQS=1`. Leave SAM3 running on port `18300`. [vLLM launch command](#terminal-1--start-vllm)
+
+Confirm that the restarted server reports `32768` before launching the episode:
+
+```bash
+curl --noproxy '*' -fsS http://127.0.0.1:18080/v1/models \
+  | jq -r '.data[] | select(.id == "fast-rua-qwen27b") | .max_model_len'
+```
+
+From an Ubuntu desktop terminal at the repository root, start a fresh episode. `RUA_ROBOTWIN_VIEWER=1` opens RoboTwin’s interactive SAPIEN window. The view updates as the robot moves and stays responsive between model turns. Omit the flag for a headless run.
 
 ```bash
 env -u MODEL_PATH \
+  RUA_ROBOTWIN_VIEWER=1 \
   API_BASE=http://127.0.0.1:18080/v1 \
   MODEL=fast-rua-qwen27b \
   SAM3_URL=http://127.0.0.1:18300 \
   RUA_HARNESS_PYTHON=/home/teleop-rw8/Projects/fast-rua-work/envs/server/bin/python \
   RUA_HARNESS_ROBOTWIN_PYTHON="$PWD/harness/.venvs/bench-robotwin/bin/python" \
   RUA_HARNESS_ROBOTWIN_ENV="$PWD/harness/.bench-data/robotwin/env.sh" \
+  IMAGES_MAX=8 IMAGES_LOW=6 \
   TASK_CONFIG=demo_randomized TASK=place_cans_plasticbox SEED=100000 \
-  bash examples/eval/eval_robotwin.sh --set max_tokens=2048 --set record_live_view=true
+  bash examples/eval/eval_robotwin.sh --set max_tokens=1024 --set record_live_view=true
 ```
 
-The launcher prints `success` and the episode record path under `runs/eval_robotwin_demo_randomized/`. On this workstation, the first packing run reached step 158 before the model request exceeded the 16,384-token context limit. The viewer can still open its recorded frames and model turns.
+The launcher prints `success` and the episode record path under `runs/eval_robotwin_demo_randomized/`. The first packing run exceeded the 16,384-token context at step 158. The smaller image window and reply budget reached step 186 with the same server limit before the growing conversation exceeded it again. A full episode with the 32,768-token context remains unverified.
 
-### View the RoboTwin episode
+### Inspect RoboTwin model turns in the browser
 
 Open the browser viewer in a spare terminal. Use port `8877` to keep it separate from the LIBERO viewer on port `8876`. [Open the RoboTwin viewer](http://127.0.0.1:8877)
 
@@ -225,4 +236,4 @@ python3 harness/scripts/view_libero_episode.py \
   --results runs/eval_robotwin_demo_randomized --port 8877
 ```
 
-Select the head camera or either wrist camera in **Camera frame**. The viewer refreshes the latest saved snapshots while the episode runs. **Model turns** shows the recorded inputs and responses. The default RoboTwin RGB launcher records SAM3 events, so mask previews are shown only when the episode includes saved overlay images.
+Select the head camera or either wrist camera in **Camera frame**. The browser updates as those snapshots are saved. **Model turns** shows the recorded inputs and responses. The default RoboTwin RGB launcher records SAM3 events, so mask previews are shown only when the episode includes saved overlay images.

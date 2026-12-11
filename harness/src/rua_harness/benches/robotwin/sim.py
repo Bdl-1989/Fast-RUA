@@ -202,6 +202,7 @@ class TwinSim:
 
     def __init__(self, save_dir: str | None = None):
         self.save_dir = save_dir or os.path.join(os.getcwd(), "robotwin_scratch")
+        self.live_viewer = os.environ.get("RUA_ROBOTWIN_VIEWER") == "1"
         self.env = None
         self.task: str | None = None
         self.seed: int | None = None
@@ -219,6 +220,8 @@ class TwinSim:
         self.close(clear_cache=False)
         t0 = time.time()
         args = task_args(task, self.save_dir)
+        if self.live_viewer:
+            args["render_freq"] = 1  # start RoboTwin's native SAPIEN window during scene setup
         module = importlib.import_module(f"robotwin.envs.{task}")
         fix_task_module(task, module)
         env = getattr(module, task)()
@@ -235,9 +238,11 @@ class TwinSim:
                 env.close_env(clear_cache=False)
             build(env, task, seed, args)
         self.env, self.task, self.seed = env, task, seed
+        env.render_freq = 0  # render from the simulator server, which also handles window closure
         self.instruction = make_instruction(task, info, seed)
         env.set_instruction(instruction=self.instruction)
         self._bind()
+        self.render_viewer()
         inst_kind = "seen" if task_config_name() == "demo_clean" else P.instruction_kind(seed)
         return {"task": task, "seed": seed, "instruction": self.instruction,
                 "instruction_from": f"the task's {inst_kind} descriptions",
@@ -317,6 +322,14 @@ class TwinSim:
             return
         with quiet():
             self.env.take_action(a, action_type="qpos")
+        self.render_viewer()
+
+    def render_viewer(self) -> None:
+        if self.live_viewer and self.env is not None:
+            viewer = self.env.viewer
+            if viewer is not None and not viewer.closed:
+                self.env.scene.update_render()
+                viewer.render()
 
     # -- pictures ------------------------------------------------------------------------------------
     def parts_of(self, seg: np.ndarray) -> np.ndarray:

@@ -14,8 +14,10 @@ of a motion lists the arm's joints that ended at the end of their travel (``at_l
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import math
 import os
+from select import select
 import socket
 import time
 import traceback
@@ -368,9 +370,12 @@ class ArmServer:
         return {}
 
 
-def serve(sock: socket.socket, server) -> bool:
+def serve(sock: socket.socket, server, *, on_idle: Callable[[], None] | None = None) -> bool:
     """Answer requests until ``close`` (returns True) or until the other side goes away (False)."""
     while True:
+        if on_idle is not None and not select([sock], [], [], 1 / 30)[0]:
+            on_idle()
+            continue
         try:
             request = wire.recv(sock)
         except wire.WireError:

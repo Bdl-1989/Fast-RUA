@@ -93,8 +93,10 @@ def main(argv: list[str]) -> None:
     from ..armserver import serve
 
     sock = socket.socket(fileno=int(argv[0]))
+    server = Server()
     try:
-        serve(sock, Server())
+        on_idle = server.sim.render_viewer if server.sim.live_viewer else None
+        serve(sock, server, on_idle=on_idle)
     finally:
         sock.close()
 
