@@ -11,6 +11,13 @@
   h1 { font-size: 25px; }
   h2 { font-size: 18px; }
   #status, #mask-detail { color: #aab8c8; overflow-wrap: anywhere; }
+  #gpu-panel { margin-bottom: 16px; }
+  #gpu-status { color: #aab8c8; margin: 0; }
+  .gpu-card + .gpu-card { border-top: 1px solid #374355; margin-top: 12px; padding-top: 12px; }
+  .gpu-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 8px 0 0; }
+  .gpu-metrics dt { color: #aab8c8; font-size: 13px; }
+  .gpu-metrics dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+  .gpu-metrics canvas { display: block; width: 100%; max-width: 172px; margin-top: 4px; }
   main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
   section { background: #1e2631; border: 1px solid #374355; border-radius: 8px; padding: 16px; }
   select { display: block; width: 100%; margin: 0 0 12px; padding: 8px; background: #141920;
@@ -20,10 +27,33 @@
   img[hidden] { display: none; }
   article { border-top: 1px solid #374355; padding: 12px 0 0; margin: 12px 0 0; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 7px 0; }
-  @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) {
+    main { grid-template-columns: 1fr; }
+    .gpu-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
 </style>
 <h1>LIBERO episode</h1>
 <p id="status" role="status">Waiting for an episode</p>
+<section id="gpu-panel" aria-labelledby="gpu-heading">
+  <h2 id="gpu-heading">GPU performance</h2>
+  <p id="gpu-status">Reading GPU metrics…</p>
+  <div id="gpu-cards"></div>
+</section>
+<template id="gpu-card">
+  <div class="gpu-card">
+    <strong data-gpu-name></strong>
+    <dl class="gpu-metrics">
+      <div>
+        <dt>Utilization · last 60 s</dt>
+        <dd data-utilization></dd>
+        <dd><canvas width="172" height="32" aria-hidden="true"></canvas></dd>
+      </div>
+      <div><dt>VRAM used / total</dt><dd data-memory></dd></div>
+      <div><dt>Temperature</dt><dd data-temperature></dd></div>
+      <div><dt>Power draw / limit</dt><dd data-power></dd></div>
+    </dl>
+  </div>
+</template>
 <main>
   <section>
     <h2><label for="masks">SAM3 masks</label></h2>
@@ -44,6 +74,10 @@
   const overlay = document.querySelector("#overlay");
   const caption = document.querySelector("#mask-detail");
   const replies = document.querySelector("#replies");
+  const gpuStatus = document.querySelector("#gpu-status");
+  const gpuCards = document.querySelector("#gpu-cards");
+  const gpuTemplate = document.querySelector("#gpu-card");
+  const gpuHistory = new Map();
   let episode = null;
   let masks = [];
   let replyCount = 0;
@@ -82,6 +116,71 @@
   }
 
   picker.addEventListener("change", showMask);
+
+  function showGpu(gpu, now) {
+    let state = gpuHistory.get(gpu.id);
+    if (!state) {
+      const card = gpuTemplate.content.firstElementChild.cloneNode(true);
+      card.querySelector("[data-gpu-name]").textContent = `GPU ${gpu.index} · ${gpu.name}`;
+      gpuCards.append(card);
+      state = {card, samples: []};
+      gpuHistory.set(gpu.id, state);
+    }
+    const {card} = state;
+    const utilization = gpu.utilization;
+    card.querySelector("[data-utilization]").textContent = utilization == null ? "—" : `${utilization}%`;
+    const gib = mib => mib == null ? "—" : `${(mib / 1024).toFixed(1)} GiB`;
+    card.querySelector("[data-memory]").textContent = `${gib(gpu.memory_used_mib)} / ${gib(gpu.memory_total_mib)}`;
+    card.querySelector("[data-temperature]").textContent = gpu.temperature_c == null ? "—" : `${gpu.temperature_c} °C`;
+    const watts = power => power == null ? "—" : `${Math.round(power)} W`;
+    card.querySelector("[data-power]").textContent = `${watts(gpu.power_w)} / ${watts(gpu.power_limit_w)}`;
+
+    const start = now - 60000;
+    state.samples = state.samples.filter(sample => sample.time >= start);
+    if (utilization != null) state.samples.push({time: now, utilization});
+    const canvas = card.querySelector("canvas");
+    const context = canvas.getContext("2d");
+    const {width, height} = canvas;
+    context.clearRect(0, 0, width, height);
+    context.strokeStyle = "#70c9e8";
+    context.lineWidth = 2;
+    context.beginPath();
+    for (const sample of state.samples) {
+      const x = 1 + (width - 2) * (sample.time - start) / 60000;
+      const y = 1 + (height - 2) * (1 - sample.utilization / 100);
+      context.lineTo(x, y);
+    }
+    context.stroke();
+  }
+
+  async function refreshGpu() {
+    try {
+      const response = await fetch("/api/gpu");
+      if (!response.ok) throw new Error();
+      const {gpus, error} = await response.json();
+      gpuStatus.hidden = !error;
+      gpuStatus.textContent = error || "";
+      gpuCards.hidden = Boolean(error);
+      if (!error) {
+        const now = performance.now();
+        const available = new Set(gpus.map(gpu => gpu.id));
+        for (const [id, state] of gpuHistory) {
+          if (!available.has(id)) {
+            state.card.remove();
+            gpuHistory.delete(id);
+          }
+        }
+        for (const gpu of gpus) showGpu(gpu, now);
+      }
+    } catch {
+      gpuStatus.hidden = false;
+      gpuStatus.textContent = "Could not read GPU metrics. Retrying…";
+      gpuCards.hidden = true;
+    } finally {
+      window.setTimeout(refreshGpu, 1000);
+    }
+  }
+
   async function refresh() {
     try {
       const response = await fetch("/api/episode");
@@ -123,6 +222,7 @@
       window.setTimeout(refresh, 750);
     }
   }
+  refreshGpu();
   refresh();
 </script>
 </html>

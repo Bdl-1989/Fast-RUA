@@ -61,6 +61,8 @@ python3 harness/scripts/view_libero_episode.py
 
 The panel opens the latest recorded episode under `runs/eval_libero/` immediately. To watch a fresh episode, keep the panel running and run the next block in Terminal 2. Its `--set record_live_view=true` option records SAM3 masks and model tool-call arguments. The page updates during the run. Pick a camera and prompt from the list to revisit an earlier mask.
 
+The GPU panel samples `nvidia-smi` about once per second. For each visible NVIDIA GPU, it shows utilization over the last 60 seconds, VRAM use, temperature, and power draw. These are whole-device measurements, so workloads such as vLLM, SAM3, and rendering contribute to the same readings when they share a GPU.
+
 ## Terminal 2 · Run the episode with the viewer
 
 Paste the entire block into an Ubuntu desktop terminal with access to the local display. It writes the viewer to a temporary executable, checks state synchronization, and starts the episode.

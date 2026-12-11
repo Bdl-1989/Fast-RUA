@@ -1,9 +1,11 @@
-"""Show SAM3 masks and agent replies from the latest local LIBERO episode."""
+"""Show SAM3 masks, agent replies, and GPU metrics for local LIBERO evaluation."""
 
 import argparse
+import csv
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import subprocess
 from urllib.parse import unquote, urlsplit
 
 from view_results import inside, read_json, read_lines
@@ -11,6 +13,8 @@ from view_results import inside, read_json, read_lines
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "harness/web/libero_episode.html"
+GPU_FIELDS = ("index", "uuid", "name", "utilization.gpu", "memory.used", "memory.total",
+              "temperature.gpu", "power.draw", "power.limit")
 
 
 def latest_episode(results: Path) -> dict:
@@ -27,6 +31,43 @@ def latest_episode(results: Path) -> dict:
     }
 
 
+def gpu_number(value: str) -> float | None:
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def gpu_metrics() -> dict:
+    try:
+        sample = subprocess.run(
+            ["nvidia-smi", f"--query-gpu={','.join(GPU_FIELDS)}", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=2, check=True,
+        )
+    except FileNotFoundError:
+        return {"gpus": [], "error": "nvidia-smi is unavailable"}
+    except (OSError, subprocess.SubprocessError):
+        return {"gpus": [], "error": "Unable to read NVIDIA GPU metrics"}
+
+    gpus = []
+    for row in csv.reader(sample.stdout.splitlines(), skipinitialspace=True):
+        if len(row) != len(GPU_FIELDS):
+            continue
+        index, uuid, name, utilization, used, total, temperature, power, limit = row
+        gpus.append({
+            "index": index,
+            "id": uuid,
+            "name": name,
+            "utilization": gpu_number(utilization),
+            "memory_used_mib": gpu_number(used),
+            "memory_total_mib": gpu_number(total),
+            "temperature_c": gpu_number(temperature),
+            "power_w": gpu_number(power),
+            "power_limit_w": gpu_number(limit),
+        })
+    return {"gpus": gpus, "error": None if gpus else "No NVIDIA GPUs reported"}
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
@@ -36,6 +77,9 @@ class Handler(BaseHTTPRequestHandler):
                 body, content_type = PAGE.read_bytes(), "text/html; charset=utf-8"
             elif path == "/api/episode":
                 body = json.dumps(latest_episode(results), ensure_ascii=False).encode()
+                content_type = "application/json"
+            elif path == "/api/gpu":
+                body = json.dumps(gpu_metrics()).encode()
                 content_type = "application/json"
             else:
                 parts = path.split("/")
@@ -56,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, format, *args):
-        if self.path != "/api/episode":
+        if self.path not in ("/api/episode", "/api/gpu"):
             super().log_message(format, *args)
 
 
